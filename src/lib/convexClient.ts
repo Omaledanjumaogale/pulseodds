@@ -103,6 +103,12 @@ export function convexErrorMessage(err: unknown, fallback = 'Something went wron
   if (planDisabled.test(msg)) {
     return 'The AI backend is temporarily offline (free hosting limits reached). Login and live data will resume once hosting resets — nothing is wrong with your credentials.';
   }
+  // The frontend and the Convex deployment are versioned separately: when the
+  // app asks for an auth function the backend has never been deployed with, say
+  // so instead of showing a raw "Could not find public function" string.
+  if (/could not find public function|not found \(public function\)|no function named/i.test(msg)) {
+    return 'The backend is running an older version of these functions. Deploy the Convex functions (`npx convex deploy`), then sign in again.';
+  }
   if (!msg || /^server error$/i.test(msg)) {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       return 'You appear to be offline. Reconnect and try again.';
@@ -407,7 +413,12 @@ export async function queryConvex<Ret = any>(name: string, args: any = {}): Prom
 export const api = {
   auth: {
     signIn: 'auth:signIn',
-    signOut: 'auth:signOut'
+    signOut: 'auth:signOut',
+    // Privileged entry points (server-verified). Unlike `signIn` these THROW on
+    // failure so the login screen can show the exact remediation message.
+    adminSignIn: 'auth:adminSignIn',
+    hubSignIn: 'auth:hubSignIn',
+    status: 'auth:status'
   },
   drafts: {
     get: 'drafts:get',
@@ -576,6 +587,62 @@ export async function convexSignIn(opts: {
     return null;
   } catch (err: any) {
     console.warn('[Convex] auth:signIn failed:', err?.message || err);
+    return null;
+  }
+}
+
+/**
+ * Privileged sign-in: super-admin env credentials, or the central E-WIN Hub
+ * identity. The server verifies the credentials and provisions the local
+ * account, so a fresh deployment never needs a manual seeding step.
+ */
+async function privilegedSignIn(
+  path: string,
+  email: string,
+  password: string
+): Promise<{ token: string; refreshToken: string | null; subject: string | null }> {
+  const client = await getConvexClient();
+  // Same reason as `convexSignIn`: a stale JWT riding along makes the auth
+  // action reject the whole request.
+  clearConvexAuthToken();
+  const res: any = await client.action(path, { email: email.trim(), password });
+  const token = typeof res?.token === 'string' ? res.token : null;
+  if (!token) throw new Error('Sign-in did not return a session. Please try again.');
+  const refreshToken = typeof res?.refreshToken === 'string' ? res.refreshToken : null;
+  setAuthTokens({ token, refreshToken });
+  return {
+    token,
+    refreshToken,
+    subject: typeof res?.subject === 'string' ? res.subject : null
+  };
+}
+
+/** Super-admin login (verified against SUPER_ADMIN_EMAIL / SUPER_ADMIN_PASSWORD). */
+export function convexAdminSignIn(email: string, password: string) {
+  return privilegedSignIn(api.auth.adminSignIn, email, password);
+}
+
+/** Central E-WIN Hub login (the same password used across the E-WIN fleet). */
+export function convexHubSignIn(email: string, password: string) {
+  return privilegedSignIn(api.auth.hubSignIn, email, password);
+}
+
+/** Which sign-in sources this deployment has configured (booleans only). */
+export type AuthStatus = {
+  password: boolean;
+  superAdmin: boolean;
+  superAdminEmailConfigured: boolean;
+  superAdminPasswordConfigured: boolean;
+  tester: boolean;
+  hub: boolean;
+  hubUrl: string | null;
+  tokens: boolean;
+};
+
+export async function getAuthStatus(): Promise<AuthStatus | null> {
+  try {
+    return await queryConvex<AuthStatus>(api.auth.status, {});
+  } catch {
     return null;
   }
 }

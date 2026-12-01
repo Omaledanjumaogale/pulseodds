@@ -1,5 +1,5 @@
-// e2e/smoke.spec.mjs — Playwright E2E smoke: the critical enterprise flows.
-// Run: npx playwright test e2e/smoke.spec.mjs  (see e2e/README note in qa-smoke.mjs header)
+// e2e/smoke.mjs — Playwright E2E smoke: the critical enterprise flows.
+// Run: npm run e2e  (i.e. node e2e/smoke.mjs, against a served build)
 import { chromium } from 'playwright';
 
 const BASE = process.env.E2E_BASE_URL || 'http://localhost:4173';

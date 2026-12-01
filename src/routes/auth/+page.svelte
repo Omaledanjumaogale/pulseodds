@@ -5,7 +5,7 @@
   import { ShieldAlert, LogIn, UserPlus, Eye, EyeOff, ArrowLeft, Crown, KeyRound, Smartphone } from '@lucide/svelte';
   import { setAuthenticated, isSuperAdminEmail, isTesterEmail, setUnauthenticated } from '$lib/authStore.svelte';
   import { notify } from '$lib/notificationStore';
-  import { getConvexClient, api, convexSignIn, convexSignOut, convexErrorMessage, queryConvex } from '$lib/convexClient';
+  import { getConvexClient, api, convexSignIn, convexAdminSignIn, convexHubSignIn, convexSignOut, convexErrorMessage, queryConvex, getAuthStatus, type AuthStatus } from '$lib/convexClient';
   import { getDeviceId, getDeviceLabel } from '$lib/deviceId';
   import { loginDestination } from '$lib/loginDestination';
 
@@ -13,6 +13,10 @@
   // to remember (or mistype) the shared account address — the single most common
   // reason a valid access code failed at the login step.
   let issuedTesterEmail = $state('');
+  // Which credential sources the deployment actually has. Shown as a banner
+  // when sign-in cannot work, so a missing env var is never reported as
+  // "wrong password".
+  let authStatus = $state<AuthStatus | null>(null);
   onMount(() => {
     void queryConvex<{ configured: boolean; testerEmail: string | null }>(api.testerCodes.testerIdentity, {})
       .then((info) => {
@@ -21,6 +25,9 @@
       .catch(() => {
         /* optional convenience — login still works when typed by hand */
       });
+    void getAuthStatus().then((status) => {
+      authStatus = status;
+    });
   });
 
   let isSignUp = $derived($page.url.searchParams.get('mode') === 'signup');
@@ -85,26 +92,72 @@
     }
 
     try {
-      // Real Convex Password-provider auth. Admin/tester accounts are provisioned
-      // server-side (seeded) and always log in — never sign up. No local
-      // emulation fallback: credentials are validated by the backend.
-      const flow = isAdmin || isTester ? 'signIn' : isSignUp ? 'signUp' : 'signIn';
-      let res = await convexSignIn({ email: typedEmail, password, flow });
-      // Case-insensitive fallback: if the as-typed email matched no account,
-      // retry lowercased (covers users typing a different casing than the
-      // account was created with).
-      if (!res?.token && typedEmail !== cleanEmail) {
+      // Three credential sources, one session. Order matters only for speed:
+      //   1. super-admin env credentials (self-provisioning on the server)
+      //   2. local PulseOdds password account
+      //   3. central E-WIN Hub identity (fleet-wide password)
+      // Every source minted by the server is a real @convex-dev/auth session, so
+      // `ctx.auth.getUserIdentity()` works identically downstream.
+      type LoginResult = { token: string; refreshToken: string | null; subject: string | null };
+      const flow = isSignUp && !isAdmin && !isTester ? 'signUp' : 'signIn';
+      let res: LoginResult | null = null;
+      let authError: string | null = null;
+
+      // Keep the first USEFUL server message. Transport noise and the ordinary
+      // "this is not the super-admin account" rejection are not errors a punter
+      // should ever see.
+      const capture = (err: unknown, ignore?: RegExp) => {
+        const msg = convexErrorMessage(err, '').trim();
+        if (!msg) return;
+        if (ignore?.test(msg)) return;
+        if (/could not be reached|network|fetch failed|offline|failed to fetch/i.test(msg)) return;
+        authError = msg;
+      };
+
+      if (flow === 'signUp') {
         res = await convexSignIn({ email: cleanEmail, password, flow });
+        if (!res?.token) res = await convexSignIn({ email: cleanEmail, password, flow: 'signIn' });
+      } else {
+        // 1. Super admin — the deployment env owns the password and the server
+        //    creates/repairs the account, so this works on a fresh deployment.
+        try {
+          res = await convexAdminSignIn(cleanEmail, password);
+        } catch (err) {
+          // An ordinary account is rejected here on every login ("not the
+          // super-admin account") and may also hit a deployment that simply has
+          // no admin configured — neither is this user's problem, so only the
+          // configured-admin flow keeps those messages.
+          capture(
+            err,
+            isAdmin
+              ? /not the super-admin account/i
+              : /not the super-admin account|not configured|missing on this Convex deployment/i
+          );
+        }
+
+        // 2. Local password (managed accounts: punters, testers).
+        if (!res?.token) {
+          res = await convexSignIn({ email: typedEmail, password, flow });
+          if (!res?.token && typedEmail !== cleanEmail) {
+            res = await convexSignIn({ email: cleanEmail, password, flow });
+          }
+        }
+
+        // 3. E-WIN Hub identity — the central password across the whole fleet.
+        if (!res?.token) {
+          try {
+            res = await convexHubSignIn(cleanEmail, password);
+          } catch (err) {
+            capture(err);
+          }
+        }
       }
-      if (!res?.token && flow === 'signUp') res = await convexSignIn({ email: cleanEmail, password, flow: 'signIn' });
+
       if (!res?.token) {
-        // Distinguish "no such account" from "wrong password" from "backend
-        // unreachable". The auth provider throws plain Errors with messages like
-        // "Invalid credentials" that Convex redacts to "Server Error" on prod,
-        // so the safe UI message is "could not verify credentials".
+        if (authError) throw new Error(authError);
         if (isAdmin || isTester) {
           throw new Error(
-            'Could not verify the admin/tester credentials. If this is a new deployment, the account must be seeded first (run `node scripts/seed-accounts.cjs`). Otherwise double-check the email and password — note that special characters like #, &, % must be entered exactly as issued.'
+            'Could not verify the admin/tester credentials. Confirm SUPER_ADMIN_EMAIL / SUPER_ADMIN_PASSWORD (or TESTER_EMAIL / TESTER_PASSWORD) are set in the Convex dashboard, then try again.'
           );
         }
         throw new Error(
@@ -166,7 +219,7 @@
       // the server now that the real token is attached.
       const access = await client.mutation(api.users.syncAccess, {});
 
-      if (isSignUp && !isAdmin && !isTester) {
+      if (flow === 'signUp') {
           await client.mutation(api.users.registerProfile, {
             email: cleanEmail,
             fullName: fullName.trim(),
@@ -311,6 +364,21 @@
           : 'Log in to access your saved screeners and subscription pass.'}
       </p>
     </div>
+
+    {#if authStatus && (!authStatus.tokens || !authStatus.superAdmin)}
+      <div class="config-banner" role="status">
+        <ShieldAlert size={15} />
+        <span>
+          {#if !authStatus.tokens}
+            <strong>Backend sign-in is not configured.</strong> The Convex deployment is missing its session
+            signing keys (<code>JWT_PRIVATE_KEY</code> / <code>JWKS</code>), so no account can sign in until they are set.
+          {:else}
+            <strong>Super-admin login is not configured.</strong> Set <code>SUPER_ADMIN_EMAIL</code> and
+            <code>SUPER_ADMIN_PASSWORD</code> in the Convex dashboard to enable it.
+          {/if}
+        </span>
+      </div>
+    {/if}
 
     {#if error}
       <div class="error-banner" role="alert">
@@ -598,6 +666,34 @@
     font-weight: 600;
   }
   
+  .config-banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 11px 13px;
+    margin-bottom: 20px;
+    background: color-mix(in srgb, var(--c-amber, #f59e0b) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--c-amber, #f59e0b) 34%, transparent);
+    border-radius: 12px;
+    color: var(--c-text-2);
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+
+  .config-banner :global(svg) {
+    flex-shrink: 0;
+    margin-top: 1px;
+    color: var(--c-amber, #f59e0b);
+  }
+
+  .config-banner code {
+    font-family: var(--font-mono, 'JetBrains Mono', monospace);
+    font-size: 11.5px;
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--c-text) 8%, transparent);
+  }
+
   .form-group {
     margin-bottom: 18px;
   }
@@ -704,20 +800,25 @@
     text-transform: uppercase;
   }
 
+  /* Inline flow, NOT flex: these hints mix bare text with <strong>/<a>/icon
+     children, and flex turns every one of those into its own column, which
+     shredded the tester hint into unreadable columns. */
   .field-hint {
-    display: flex;
-    align-items: flex-start;
-    gap: 5px;
+    display: block;
     margin-top: 7px;
     font-size: 11.5px;
     line-height: 1.5;
     color: var(--c-muted);
   }
+  .field-hint :global(svg) {
+    display: inline-block;
+    vertical-align: -1px;
+    margin-right: 3px;
+  }
   .field-hint a {
     color: var(--c-orange);
     font-weight: 700;
     text-decoration: none;
-    white-space: nowrap;
   }
   .field-hint a:hover { text-decoration: underline; }
 

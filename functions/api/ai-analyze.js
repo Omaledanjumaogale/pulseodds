@@ -20,9 +20,13 @@ const JEV_NATIVE_MODEL = 'typesafe/jev';
 const JEV_ADAPTER_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 let jevNativeUnavailable = false;
 
+// Provider credentials are SERVER-SIDE ONLY. Never fall back to a `VITE_*`
+// name: Vite inlines those into the public browser bundle, so a deployment that
+// only sets VITE_CF_ACCOUNT_ID ships the account id (and any token) to every
+// visitor.
 function cfCreds(env) {
-  const account = (env && (env.CF_ACCOUNT_ID || env.VITE_CF_ACCOUNT_ID)) || '';
-  const token = (env && (env.CF_WORKER_AI_TOKEN || env.VITE_CF_WORKER_AI_TOKEN)) || '';
+  const account = (env && env.CF_ACCOUNT_ID) || '';
+  const token = (env && env.CF_WORKER_AI_TOKEN) || '';
   return account && token ? { account, token } : null;
 }
 
@@ -210,8 +214,7 @@ function cleanJsonResponse(text) {
 
 // ── Agnes AI helper (OpenAI-compatible chat/completions) ──────────────────────
 async function callAgnesAi(messages, max_tokens, temperature, env) {
-  const agnesKey =
-    (env && (env.AGNES_AI_KEY || env.VITE_AGNES_AI_KEY)) || '';
+  const agnesKey = (env && env.AGNES_AI_KEY) || '';
   if (!agnesKey) return null;
 
   const res = await fetch('https://apihub.agnes-ai.com/v1/chat/completions', {
@@ -254,8 +257,7 @@ async function callAgnesAi(messages, max_tokens, temperature, env) {
 
 // ── OpenRouter helper ─────────────────────────────────────────────────────────
 async function callOpenRouter(messages, max_tokens, temperature, env) {
-  const orKey =
-    (env && (env.OPENROUTER_API_KEY || env.VITE_OPENROUTER_API_KEY)) || '';
+  const orKey = (env && env.OPENROUTER_API_KEY) || '';
   if (!orKey) return null;
 
   const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
@@ -298,11 +300,12 @@ async function callOpenRouter(messages, max_tokens, temperature, env) {
 export async function onRequestPost(context) {
   const { request, env } = context;
 
-  const corsHeaders = {
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
-    'Content-Type': 'application/json'
+  // Same-origin only: no Access-Control-Allow-Origin header is emitted, so no
+  // foreign page can drive this paid endpoint. The /api middleware also rejects
+  // foreign Origins and unauthenticated callers before we get here.
+  const jsonHeaders = {
+    'Content-Type': 'application/json',
+    'Cache-Control': 'no-store'
   };
 
   try {
@@ -312,7 +315,7 @@ export async function onRequestPost(context) {
     } catch (_) {
       return new Response(
         JSON.stringify({ success: false, error: 'Invalid JSON request payload' }),
-        { status: 400, headers: corsHeaders }
+        { status: 400, headers: jsonHeaders }
       );
     }
 
@@ -334,27 +337,9 @@ export async function onRequestPost(context) {
     }
 
     if (!messages || !Array.isArray(messages) || messages.length === 0) {
-      // Deployment diagnostic: POST { diag: true } reports provider key
-      // visibility as booleans (never values) — passes the POST-only gate.
-      if (body && body.diag) {
-        return new Response(
-          JSON.stringify({
-            success: true,
-            diag: true,
-            keys: {
-              agnes: !!(env.AGNES_AI_KEY || env.VITE_AGNES_AI_KEY),
-              openrouter: !!(env.OPENROUTER_API_KEY || env.VITE_OPENROUTER_API_KEY),
-              cfAccount: !!(env.CF_ACCOUNT_ID || env.VITE_CF_ACCOUNT_ID),
-              cfToken: !!(env.CF_WORKER_AI_TOKEN || env.VITE_CF_WORKER_AI_TOKEN),
-              aiBinding: !!env.AI
-            }
-          }),
-          { headers: corsHeaders }
-        );
-      }
       return new Response(
         JSON.stringify({ success: false, error: 'messages array is required' }),
-        { status: 400, headers: corsHeaders }
+        { status: 400, headers: jsonHeaders }
       );
     }
 
@@ -395,7 +380,7 @@ export async function onRequestPost(context) {
             tokensUsed: agnesResult.tokensUsed,
             ...(jev ? { jev: { engine: jev.engine, model: jev.model } } : {})
           }),
-          { headers: corsHeaders }
+          { headers: jsonHeaders }
         );
       }
     } catch (agnesErr) {
@@ -415,7 +400,7 @@ export async function onRequestPost(context) {
             tokensUsed: orResult.tokensUsed,
             ...(jev ? { jev: { engine: jev.engine, model: jev.model } } : {})
           }),
-          { headers: corsHeaders }
+          { headers: jsonHeaders }
         );
       }
     } catch (orErr) {
@@ -447,7 +432,7 @@ export async function onRequestPost(context) {
               tokensUsed,
               ...(jev ? { jev: { engine: jev.engine, model: jev.model } } : {})
             }),
-            { headers: corsHeaders }
+            { headers: jsonHeaders }
           );
         }
       } catch (aiErr) {
@@ -456,8 +441,8 @@ export async function onRequestPost(context) {
     }
 
     // ── 4. Cloudflare REST API (quaternary fallback) ───────────────────────────
-    const cfAccountId = (env && (env.CF_ACCOUNT_ID || env.VITE_CF_ACCOUNT_ID)) || '';
-    const cfToken = (env && (env.CF_WORKER_AI_TOKEN || env.VITE_CF_WORKER_AI_TOKEN)) || '';
+    const cfAccountId = (env && env.CF_ACCOUNT_ID) || '';
+    const cfToken = (env && env.CF_WORKER_AI_TOKEN) || '';
 
     if (cfAccountId && cfToken) {
       try {
@@ -495,7 +480,7 @@ export async function onRequestPost(context) {
                 tokensUsed,
                 ...(jev ? { jev: { engine: jev.engine, model: jev.model } } : {})
               }),
-              { headers: corsHeaders }
+              { headers: jsonHeaders }
             );
           }
         } else {
@@ -512,46 +497,21 @@ export async function onRequestPost(context) {
         success: false,
         error: 'AI Copilot service is temporarily unavailable. Local Master Model analysis remains fully active.'
       }),
-      { status: 503, headers: corsHeaders }
+      { status: 503, headers: jsonHeaders }
     );
   } catch (err) {
     const msg = safeStringify(err?.message || err || 'Internal server error');
     console.error('[AI Copilot] Unhandled error:', msg);
     return new Response(
       JSON.stringify({ success: false, error: msg }),
-      { status: 500, headers: corsHeaders }
+      { status: 500, headers: jsonHeaders }
     );
   }
 }
 
-// Handle preflight OPTIONS
+// Handle preflight OPTIONS (same-origin clients need no CORS grant).
 export async function onRequestOptions() {
-  return new Response(null, {
-    status: 204,
-    headers: {
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type'
-    }
-  });
-}
-
-// Diagnostic: which provider keys does this deployment see? (booleans only)
-export async function onRequestGet(context) {
-  const { env } = context;
-  return new Response(
-    JSON.stringify({
-      success: true,
-      keys: {
-        agnes: !!(env.AGNES_AI_KEY || env.VITE_AGNES_AI_KEY),
-        openrouter: !!(env.OPENROUTER_API_KEY || env.VITE_OPENROUTER_API_KEY),
-        cfAccount: !!(env.CF_ACCOUNT_ID || env.VITE_CF_ACCOUNT_ID),
-        cfToken: !!(env.CF_WORKER_AI_TOKEN || env.VITE_CF_WORKER_AI_TOKEN),
-        aiBinding: !!env.AI
-      }
-    }),
-    { headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' } }
-  );
+  return new Response(null, { status: 204 });
 }
 
 // Any non-POST method (GET/HEAD/PUT/DELETE...) gets a clean 405 JSON instead of
@@ -561,12 +521,7 @@ export async function onRequest() {
     JSON.stringify({ success: false, error: 'Method not allowed' }),
     {
       status: 405,
-      headers: {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'POST, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type',
-        'Content-Type': 'application/json'
-      }
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
     }
   );
 }

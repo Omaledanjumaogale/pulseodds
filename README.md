@@ -13,7 +13,7 @@
 
 ## 📌 Executive Summary
 
-**PulseOdds Sports Screener** is an enterprise-grade multi-sport odds analysis and matchday screening platform covering **9 distinct sports and game modes**. Operating on a **100% deterministic, offline-capable mathematical framework (Offline Master Model v2)**, the application evaluates user-entered betting odds and line handicaps across multiple market angles to produce standardized probability reports, bookmaker margin indicators, expected value (EV) metrics, and 5-vote confluence ledgers.
+**PulseOdds Sports Screener** is an enterprise-grade multi-sport odds analysis and matchday screening platform covering **13 distinct sports and game modes**. Operating on a **100% deterministic, offline-capable mathematical framework (Offline Master Model v2)**, the application evaluates user-entered betting odds and line handicaps across multiple market angles to produce standardized probability reports, bookmaker margin indicators, expected value (EV) metrics, and 5-vote confluence ledgers.
 
 The application features a **two-tiered hybrid storage engine**:
 1. **Instant Offline Layer (`localStorage`)**: Zero-latency UI updates and full offline evaluation capabilities.
@@ -23,7 +23,7 @@ The application features a **two-tiered hybrid storage engine**:
 
 ## ✨ Key Features & Capabilities
 
-- 🏟️ **9 Multi-Sport Screener Modules**:
+- 🏟️ **13 Multi-Sport Screener Modules**:
   - **Football (Matchday V4)**: Full Time, 1st Half, 2nd Half scopes; 1X2, Asian Handicap, Over/Under Goal Lines, Both Teams To Score (BTTS), Correct Score Resistance Grids.
   - **Basketball (Matchday V1)**: Full Game, 1st Half, 1st Quarter scopes; Moneyline, Spread Handicap, Total Points, Team Totals, Pace/Quarter ratios.
   - **Tennis (Matchday V1)**: Full Match, Set 1, Set 2 scopes; Match Winner, Games Handicap, Total Games, Set Betting, Tie-Break probabilities.
@@ -33,6 +33,10 @@ The application features a **two-tiered hybrid storage engine**:
   - **Court Line Instant Basketball (v1)**: Rapid basketball total and team line evaluation for tight pre-round windows.
   - **Pulse Line Virtual Football (v1)**: Virtual sports round evaluation featuring Two-Market Triangulation (Teams To Score 4-way market + Correct Score Grid vs Direct Over/Under).
   - **Diamond Line Baseball Enterprise (v1)**: Full Game & 1st 5 Innings (F5) scopes; Moneyline, Run Line Handicap, Total Runs, F5 Pace ratios, and 9-Inning Regulation Draw extra-innings probability extraction.
+  - **Rugby (Matchday)**: Full Match and half scopes screened through the shared Offline Master Model v2 engine.
+  - **Cricket**: Match and innings scopes screened through the shared Offline Master Model v2 engine.
+  - **MMA**: Bout-level moneyline and market screening through the shared Offline Master Model v2 engine.
+  - **Volleyball**: Match and set scopes screened through the shared Offline Master Model v2 engine.
 - 🎯 **Predictor Analytics Engine (`/predictor`)**: AI-driven match selections dashboard, match cards, interactive team selectors, selection confidence charts, and detailed verdict panels.
 - 🧠 **Offline Master Model v2 Engine**: Browser-side, zero-latency mathematical framework performing multi-way de-vigging, bookmaker margin calculation, fair line linear interpolation, EV estimation, and hard conflict capping.
 - 🤖 **AI Fixture Copilot**: Cloudflare AI Pages Function (`/api/ai-analyze`) integrating Agnes and OpenRouter models for natural language match reports, risk summaries, and key structural recommendations.
@@ -119,9 +123,7 @@ For every candidate selection, 5 independent mathematical checks vote to assign 
 ```
 Sports-Screener/
 ├── AUDIT.md                                # Convex synchronization & audit log
-├── Basketball-Matchday-Screener-V1.html     # HTML baseline documentation / preview
 ├── Basketball-Screener-V1-Documentation.md  # Basketball engine specs
-├── Football Matchday-Screener-V4.html       # Football baseline documentation
 ├── Football Matchday-Screener-V4-Documentation.md # Football engine specs
 ├── OFFLINE-MASTER-MODEL-v2-Documentation.md# Master model mathematical framework
 ├── README.md                                # Comprehensive application documentation
@@ -135,7 +137,9 @@ Sports-Screener/
 │   ├── schema.ts                           # Convex database schema definition
 │   └── users.ts                            # User profile & subscription functions
 ├── functions/                               # Cloudflare Pages Functions
-│   └── api/ai-analyze.ts                   # AI Copilot endpoint (Agnes/OpenRouter)
+│   ├── api/ai-analyze.js                   # AI Copilot endpoint (Agnes/OpenRouter)
+│   ├── api/_middleware.js                  # Copilot auth/entitlement gate
+│   └── error-report.js                     # Client error-beacon relay
 ├── qa-smoke.mjs                             # Playwright automated multi-sport smoke runner
 ├── src/                                     # SvelteKit frontend source
 │   ├── app.css                             # Enterprise theme styling tokens
@@ -162,7 +166,14 @@ Sports-Screener/
 │   └── routes/                             # SvelteKit pages & API endpoints
 │       ├── +layout.svelte                  # Root layout & providers
 │       ├── +page.svelte                    # Landing dashboard
+│       ├── admin/                          # Super-admin console
 │       ├── auth/                           # Authentication page
+│       ├── betslip/                        # Saved bet slips
+│       ├── cricket/                        # Cricket screener module
+│       ├── mma/                            # MMA screener module
+│       ├── rugby/                          # Rugby screener module
+│       ├── tester/                         # Tester code registration
+│       ├── volleyball/                     # Volleyball screener module
 │       ├── baseball/                       # Baseball screener module
 │       ├── basketball/                     # Basketball screener module
 │       ├── checkout/                       # Flutterwave checkout & donation pass
@@ -184,7 +195,7 @@ Sports-Screener/
 
 ## 🗄️ Database Schema (Convex Cloud)
 
-The Convex backend defines 8 primary tables (`convex/schema.ts`):
+The Convex backend defines these core tables in `convex/schema.ts` (plus auth, tester-code, usage, audit, feature-flag, rate-limit, presence and error-log tables):
 
 1. **`drafts`**: Stores live active screener inputs per sport/session/user (`owner`, `sessionId`, `userId`, `sportId`, `scopes`, `updatedAt`). Indexed by owner, session, and user.
 2. **`savedScreeners`**: User saved analysis records (`sportId`, `title`, `notes`, `scopes`, `verdict`, `sessionId`, `userId`, `createdAt`, `updatedAt`).
@@ -201,7 +212,7 @@ The Convex backend defines 8 primary tables (`convex/schema.ts`):
 
 ### Prerequisites
 
-- **Node.js**: v18.0.0 or higher
+- **Node.js**: v20.19 or higher
 - **npm**: v9.0.0 or higher
 - **Convex CLI**: `npm install -g convex` (or via `npx convex`)
 - **Cloudflare Wrangler**: `npm install -g wrangler` (or via `npx wrangler`)
@@ -221,6 +232,12 @@ VITE_CONVEX_URL=https://gallant-minnow-735.eu-west-1.convex.cloud
 VITE_SUPER_ADMIN_EMAIL=you@example.com
 VITE_TESTER_EMAIL=tester@example.com
 
+# Central E-WIN Hub identity — same password across the E-WIN fleet. Verified
+# server-to-server by Convex; the hub password is never stored here.
+# Set EWIN_HUB_DISABLED=1 to run this install isolated from the hub.
+EWIN_HUB_SITE_URL=https://affable-dragon-883.eu-west-1.convex.site
+EWIN_HUB_APP_URL=https://ewinproject.org
+
 # AI Copilot API Keys — server-side ONLY (Cloudflare Pages Function + Convex).
 # Never prefix with VITE_ in production — VITE_* values are baked into the
 # public JS bundle and readable by anyone.
@@ -232,6 +249,32 @@ VITE_FLW_PUBLIC_KEY=FLWPUBK_TEST-xxxx
 FLW_SECRET_KEY=[REDACTED]
 FLW_SECRET_HASH=your_webhook_hash_secret
 ```
+
+### Authentication
+
+All three sign-in paths end in the same `@convex-dev/auth` session, so every
+server-side gate (`requireAdmin`, `requireMasterPass`, `ctx.auth.getUserIdentity()`)
+behaves identically no matter how the operator signed in.
+
+| Path | Credential source | Notes |
+| --- | --- | --- |
+| Super admin | `SUPER_ADMIN_EMAIL` + `SUPER_ADMIN_PASSWORD` (Convex env) | Self-provisioning: the server creates or repairs the password account on login. No seeding script required on a fresh deployment. |
+| E-WIN Hub | Central hub (`/api/auth/sign-in/email`) | Same identity as the rest of the E-WIN fleet. The hub verifies the password server-to-server; this app keeps only a rotated local secret. |
+| Local account | `@convex-dev/auth` Password provider | Punters and tester accounts created in this app. |
+
+Required Convex deployment environment for sign-in to work at all:
+
+```bash
+npx convex env set JWT_PRIVATE_KEY -- "$(cat private-key.pem)"
+npx convex env set JWKS -- "$(cat jwks.json)"
+npx convex env set SUPER_ADMIN_EMAIL you@example.com
+npx convex env set SUPER_ADMIN_PASSWORD 'your-admin-password'
+```
+
+`JWT_PRIVATE_KEY` / `JWKS` generate the session tokens — without them every
+sign-in fails, and the login page shows a configuration banner saying so.
+`scripts/auth-keygen.cjs` + `scripts/auth-jwks-set.cjs` do both steps for you.
+The login page also reports which sources are configured via `auth:status`.
 
 ### Installation
 
@@ -299,7 +342,8 @@ npm run check
 ### 3. Automated End-to-End Smoke Test (Playwright)
 Run the headless smoke test runner (`qa-smoke.mjs`) across landing and all main sport screeners:
 ```bash
-node qa-smoke.mjs
+node qa-smoke.mjs     # screenshot walkthrough (needs a running preview server)
+npm run e2e          # assertion smoke: shell, auth form, predictor paywall, PWA assets
 ```
 *Outputs screenshots (`smoke-landing.png`, `smoke-football.png`, etc.) verifying key UI components, profile cards, odds grids, and master verdict cards.*
 
@@ -337,13 +381,13 @@ npm run wrangler:deploy
 
 | Category | Upgrade Description | File Reference |
 |---|---|---|
-| **Convex Auth** | Replaced broken legacy auth with real Convex `auth:signIn` action, wired token to `convexClient.setAuth()`, and added real identity-aware queries/mutations. | [`src/lib/convexClient.ts`](file:///c:/Users/OMALE%20DANJUMA%20OGALE/Downloads/SELECTION%20SCREENER/Sports-Screener/src/lib/convexClient.ts) |
-| **Live Draft Sync** | Created `drafts` table in Convex for instant cross-device draft backup and retrieval. | [`src/lib/draftSync.ts`](file:///c:/Users/OMALE%20DANJUMA%20OGALE/Downloads/SELECTION%20SCREENER/Sports-Screener/src/lib/draftSync.ts), [`convex/drafts.ts`](file:///c:/Users/OMALE%20DANJUMA%20OGALE/Downloads/SELECTION%20SCREENER/Sports-Screener/convex/drafts.ts) |
-| **AI Insights Persistence** | Wired AI copilot outputs from `CloudflareAiBanner` into `SaveHistory` payloads so AI match breakdowns persist in history records. | [`src/lib/components/SaveHistory.svelte`](file:///c:/Users/OMALE%20DANJUMA%20OGALE/Downloads/SELECTION%20SCREENER/Sports-Screener/src/lib/components/SaveHistory.svelte) |
-| **Offline Queue Engine** | Implemented automatic local queueing (`sportsScreener_pending_*`) for saves and deletes performed while offline, re-uploading upon reconnection. | [`src/lib/components/SaveHistory.svelte`](file:///c:/Users/OMALE%20DANJUMA%20OGALE/Downloads/SELECTION%20SCREENER/Sports-Screener/src/lib/components/SaveHistory.svelte) |
-| **Scope Tab Cache Fix** | Fixed analysis cache keying in `ScreenerPage.svelte` to force analysis re-computation when switching time scopes (FT → 1H → 2H / Q1 / P1). | [`src/lib/components/ScreenerPage.svelte`](file:///c:/Users/OMALE%20DANJUMA%20OGALE/Downloads/SELECTION%20SCREENER/Sports-Screener/src/lib/components/ScreenerPage.svelte) |
-| **Master Ledger Calibration**| Corrected Row 1 ledger voting for Over vs. Under candidate profiles in `src/lib/engine.ts`. | [`src/lib/engine.ts`](file:///c:/Users/OMALE%20DANJUMA%20OGALE/Downloads/SELECTION%20SCREENER/Sports-Screener/src/lib/engine.ts) |
-| **Multi-Sport Storage Clear**| Expanded `clearAllScopeStorage()` utility to purge all 9 supported sports cleanly. | [`src/lib/engine.ts`](file:///c:/Users/OMALE%20DANJUMA%20OGALE/Downloads/SELECTION%20SCREENER/Sports-Screener/src/lib/engine.ts) |
+| **Convex Auth** | Replaced broken legacy auth with real Convex `auth:signIn` action, wired token to `convexClient.setAuth()`, and added real identity-aware queries/mutations. | [`src/lib/convexClient.ts`](src/lib/convexClient.ts) |
+| **Live Draft Sync** | Created `drafts` table in Convex for instant cross-device draft backup and retrieval. | [`src/lib/draftSync.ts`](src/lib/draftSync.ts), [`convex/drafts.ts`](convex/drafts.ts) |
+| **AI Insights Persistence** | Wired AI copilot outputs from `CloudflareAiBanner` into `SaveHistory` payloads so AI match breakdowns persist in history records. | [`src/lib/components/SaveHistory.svelte`](src/lib/components/SaveHistory.svelte) |
+| **Offline Queue Engine** | Implemented automatic local queueing (`sportsScreener_pending_*`) for saves and deletes performed while offline, re-uploading upon reconnection. | [`src/lib/components/SaveHistory.svelte`](src/lib/components/SaveHistory.svelte) |
+| **Scope Tab Cache Fix** | Fixed analysis cache keying in `ScreenerPage.svelte` to force analysis re-computation when switching time scopes (FT → 1H → 2H / Q1 / P1). | [`src/lib/components/ScreenerPage.svelte`](src/lib/components/ScreenerPage.svelte) |
+| **Master Ledger Calibration**| Corrected Row 1 ledger voting for Over vs. Under candidate profiles in `src/lib/engine.ts`. | [`src/lib/engine.ts`](src/lib/engine.ts) |
+| **Multi-Sport Storage Clear**| Expanded `clearAllScopeStorage()` utility to purge all 13 supported sports cleanly. | [`src/lib/engine.ts`](src/lib/engine.ts) |
 
 ---
 

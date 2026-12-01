@@ -28,7 +28,7 @@ export const load: PageLoad = ({ params }) => {
     },
     {
       question: 'How often is the AI Predictor cache refreshed?',
-      answer: 'Scheduled West Africa Time refreshes (1:00 AM WAT, 7:00 AM WAT & 1:00 PM WAT) run by the agent team refresh the day cache for all sports; a manual refresh is always available.'
+      answer: 'A scheduled server cron rebuilds the day cache once a day for every predictor sport, and match scores are synced every 30 minutes so finished picks are graded automatically.'
     },
     {
       question: `How do I open a full ${sport} match analysis?`,

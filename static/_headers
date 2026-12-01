@@ -6,7 +6,17 @@
   Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(self "https://checkout.flutterwave.com")
   X-XSS-Protection: 0
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://checkout.flutterwave.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https://*.convex.cloud wss://*.convex.cloud https://*.convex.site https://api.flutterwave.com https://checkout.flutterwave.com https://cloudflareinsights.com; frame-src https://checkout.flutterwave.com https://*.flutterwave.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self' https://*.flutterwave.com
+  # Content-Security-Policy is NOT set here: SvelteKit emits it per page as a
+  # <meta http-equiv> tag in hash mode (see kit.csp in svelte.config.js), which
+  # lets script-src drop 'unsafe-inline' using per-build sha256 hashes. Adding a
+  # header policy as well would be enforced in addition to (and intersect with)
+  # the meta policy, and would block those hashed scripts.
+  # Framing is blocked by X-Frame-Options above, since a meta policy cannot
+  # carry frame-ancestors.
+
+/boot.js
+  Cache-Control: public, max-age=3600
+
 
 /manifest.webmanifest
   Content-Type: application/manifest+json

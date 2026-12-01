@@ -5,19 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#05070d" />
 
-    <!-- Inline theme script — must run before render to avoid flash -->
-    <script>
-      (function() {
-        try {
-          var t = localStorage.getItem('pulseodds-theme');
-          if (!t) { t = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'; }
-          document.documentElement.setAttribute('data-theme', t);
-        } catch (e) {}
-      })();
-    </script>
+    <!-- Boot script (theme, error beacon, service worker). External rather than
+         inline so the hash-mode CSP from kit.csp can allow it under 'self'. It is
+         render-blocking on purpose: the theme must be set before first paint. -->
+    <script src="/boot.js"></script>
 
     <!-- Primary SEO meta — overridden per-page by SEO.svelte via svelte:head -->
-    <meta name="description" content="PulseOdds is a mathematical sports odds screening platform for football, basketball, tennis and table tennis. Instant profile verdicts, confidence scoring, and ranked top picks for informed punters. Part of the E-WIN Project." />
+    <meta name="description" content="PulseOdds is a mathematical sports odds screening platform covering football, basketball, tennis, table tennis, ice hockey, baseball, rugby, cricket, MMA, volleyball, instant football, instant basketball and virtual football. Instant profile verdicts, confidence scoring, and ranked top picks for informed punters. Part of the E-WIN Project." />
     <meta name="keywords" content="sports odds screener, football odds analysis, basketball MET calculator, tennis MEG screener, table tennis odds, decimal odds, sports betting analytics, Nigeria sports betting, PulseOdds, E-WIN Project" />
     <meta name="author" content="Omale Danjuma Ogale" />
     <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" />
@@ -30,7 +24,7 @@
     <meta property="og:site_name" content="PulseOdds" />
     <meta property="og:locale" content="en_NG" />
     <meta property="og:title" content="PulseOdds — Sports Odds Intelligence | E-WIN Project" />
-    <meta property="og:description" content="Read the odds. Own the edge. Beat the Bookies. Mathematical profile screening for football, basketball, tennis and table tennis." />
+    <meta property="og:description" content="Read the odds. Own the edge. Beat the Bookies. Mathematical profile screening across 13 sports — football, basketball, tennis, table tennis, ice hockey, baseball, rugby, cricket, MMA, volleyball and the instant/virtual lines." />
     <meta property="og:image" content="https://pulseodds.ewinproject.org/og-image.png" />
     <meta property="og:image:alt" content="PulseOdds — Sports Odds Intelligence Platform" />
     <meta property="og:image:width" content="1200" />
@@ -40,7 +34,7 @@
     <!-- Twitter/X Card (fallback — overridden per-page by SEO.svelte) -->
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="PulseOdds — Sports Odds Intelligence" />
-    <meta name="twitter:description" content="Read the odds. Own the edge. Mathematical profile screening for football, basketball, tennis and table tennis." />
+    <meta name="twitter:description" content="Read the odds. Own the edge. Mathematical profile screening across 13 sports and game modes." />
     <meta name="twitter:image" content="https://pulseodds.ewinproject.org/og-image.png" />
     <meta name="twitter:image:alt" content="PulseOdds — Sports Odds Intelligence" />
 
@@ -71,39 +65,5 @@
   </head>
   <body data-sveltekit-preload-data="hover">
     <div style="display: contents">%sveltekit.body%</div>
-    <script>
-      // Register the PWA service worker on first load (skipped in dev/build SSR).
-      if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-        window.addEventListener('load', function () {
-          navigator.serviceWorker.register('/sw.js').catch(function () {
-            /* SW registration is best-effort — never block the app. */
-          });
-        });
-      }
-    </script>
-    <script>
-      // Lightweight error beacon → Convex ring-buffer errorLog (capped, never
-      // grows). 10% sampling + 5s throttle so an error storm can't spam writes.
-      (function () {
-        var last = 0;
-        function report(msg) {
-          var now = Date.now();
-          if (now - last < 5000) return;
-          last = now;
-          if (Math.random() > 0.1) return;
-          try {
-            fetch('https://gallant-minnow-735.eu-west-1.convex.site/api/error-report', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ source: 'client', message: String(msg).slice(0, 500), href: location.href })
-            }).catch(function () {});
-          } catch (_) { /* ignore */ }
-        }
-        window.addEventListener('error', function (e) { report(e.message); });
-        window.addEventListener('unhandledrejection', function (e) {
-          report((e.reason && (e.reason.message || e.reason)) || 'unhandled rejection');
-        });
-      })();
-    </script>
   </body>
 </html>

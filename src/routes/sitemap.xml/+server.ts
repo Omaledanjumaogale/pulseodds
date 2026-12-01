@@ -150,37 +150,7 @@ export const GET: RequestHandler = async () => {
       priority: '0.8'
     },
     {
-      url: `${SITE_URL}/predictor/rugby`,
-      lastmod: today,
-      changefreq: 'daily',
-      priority: '0.8'
-    },
-    {
-      url: `${SITE_URL}/predictor/cricket`,
-      lastmod: today,
-      changefreq: 'daily',
-      priority: '0.8'
-    },
-    {
-      url: `${SITE_URL}/predictor/mma`,
-      lastmod: today,
-      changefreq: 'daily',
-      priority: '0.8'
-    },
-    {
-      url: `${SITE_URL}/predictor/volleyball`,
-      lastmod: today,
-      changefreq: 'daily',
-      priority: '0.8'
-    },
-    {
       url: `${SITE_URL}/predictor/tennis`,
-      lastmod: today,
-      changefreq: 'daily',
-      priority: '0.8'
-    },
-    {
-      url: `${SITE_URL}/predictor/rally`,
       lastmod: today,
       changefreq: 'daily',
       priority: '0.8'

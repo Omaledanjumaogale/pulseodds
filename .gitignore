@@ -85,6 +85,8 @@ qa-debug*.png
 qa-debug*.html
 qa-smoke-*.png
 qa-smoke-*.html
+smoke-*.png
+sports-screener-*.png
 debug-*.png
 debug-*.html
 

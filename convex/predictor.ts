@@ -9,7 +9,7 @@ import { watTodayKey } from './scrapers/sources';
 import { plausiblePair, plausibleTeamName } from './scrapers/fixtures';
 import { repairBasketballLeague } from './scrapers/normalize';
 import { enforceRateLimit } from './rateLimit';
-import { requireMasterPass, requireAdmin } from './access';
+import { requireMasterPass, requireAdmin, requireAdminInAction } from './access';
 import { logAuditEvent } from './auditLog';
 import { analyzeScope, type ScopeState } from '../src/lib/engine';
 import { decideMarkets, metDecision, DECISION_VERSION } from '../src/lib/marketDecision';
@@ -1348,14 +1348,16 @@ export const seedAllSports = internalAction({
   }
 });
 
-// Public action: UI-callable — bootstraps today's data for all 11 sports.
+// Admin-only action: bootstraps today's data for every predictor sport.
 // Safe to call multiple times; already-fresh days are skipped.
+// SECURITY: seeding every sport runs the whole fixture/LLM pipeline, so it is
+// an operations tool — gated to the super admin, never callable by punters.
 export const bootstrapToday = action({
   args: {},
   handler: async (ctx): Promise<{ seeded: number; message: string }> => {
+    const access = await requireAdminInAction(ctx);
     // Enterprise hardening: one full bootstrap per 5 minutes (token bucket
-    // semantics via the native rate limiter) — bootstrapping all 11 sports is
-    // the heaviest user-triggerable operation in the app.
+    // semantics via the native rate limiter).
     const allowed = await ctx.runMutation(internal.rateLimit.enforceRateLimitViaMutation, {
       name: 'bootstrapAll',
       key: 'global',
@@ -1366,7 +1368,7 @@ export const bootstrapToday = action({
       return { seeded: 0, message: 'Bootstrap already started recently — data will keep populating.' };
     }
     await ctx.runMutation(internal.auditLog.logAudit, {
-      actor: 'user',
+      actor: access.email,
       action: 'predictor.bootstrap',
       subject: 'all-sports'
     });
@@ -1385,6 +1387,9 @@ const NON_FOOTBALL_SPORTS = ['basketball', 'tennis', 'hockey', 'baseball'] as co
 export const migrateNonFootballMatchesToFootball = mutation({
   args: {},
   handler: async (ctx) => {
+    // Admin-only migration: it rewrites sportId across every cached match and
+    // deletes duplicates, so it must never be callable by an anonymous client.
+    const access = await requireAdmin(ctx);
     let migrated = 0;
     let deleted = 0;
     let totalExamined = 0;
@@ -1428,6 +1433,11 @@ export const migrateNonFootballMatchesToFootball = mutation({
       }
     }
 
+    await logAuditEvent(ctx, access.email, 'predictor.migrateNonFootballMatches', 'all', {
+      migrated,
+      deleted,
+      totalExamined
+    });
     return { migrated, deleted, totalExamined };
   }
 });
@@ -1493,6 +1503,9 @@ export const purgeWrongSportMatches = mutation({
     )
   },
   handler: async (ctx, args) => {
+    // Admin-only destructive sweep: it deletes cached matches and their
+    // verdicts, so an anonymous caller must never reach it.
+    const access = await requireAdmin(ctx);
     const all = await ctx.db
       .query('predictorMatches')
       .withIndex('by_sport_day', (q) => q.eq('sportId', args.sportId))
@@ -1515,6 +1528,11 @@ export const purgeWrongSportMatches = mutation({
         kept++;
       }
     }
+    await logAuditEvent(ctx, access.email, 'predictor.purgeWrongSportMatches', args.sportId, {
+      examined: all.length,
+      deleted,
+      kept
+    });
     return { sportId: args.sportId, examined: all.length, deleted, kept };
   }
 });

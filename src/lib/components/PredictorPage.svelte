@@ -555,7 +555,7 @@ $effect(() => {
 
   onMount(() => {
     // Scores, fixtures and verdicts are FULLY cron-driven: live scores sync
-    // every 15 minutes, fixtures/verdicts refresh three times daily per sport.
+    // every 30 minutes and fixtures/verdicts refresh once daily per sport.
     // No manual triggers exist in the UI — a page visit costs zero writes.
     const timer = setInterval(() => {
       now = Date.now();
@@ -587,12 +587,12 @@ $effect(() => {
         <h2 class="pw-title">The AI Predictor is a Master Pass feature</h2>
         <p class="pw-copy">
           Eze Ugo &amp; the nine-agent team surface only matches clearing the {DEFAULT_CONFIDENCE_FLOOR}% Real
-          Win Chance floor across 11 sports. Upgrade your monthly pass to unlock it.
+          Win Chance floor across the five predictor sports. Upgrade your monthly pass to unlock it.
         </p>
         <div class="pw-points">
           <span class="pw-point"><Check size={14} stroke-width={2.6} /> 60%+ Real Win Chance picks</span>
           <span class="pw-point"><Check size={14} stroke-width={2.6} /> 9 specialist AI agents</span>
-          <span class="pw-point"><Check size={14} stroke-width={2.6} /> All 11 sports, refreshed nightly</span>
+          <span class="pw-point"><Check size={14} stroke-width={2.6} /> All 5 predictor sports, refreshed nightly</span>
         </div>
         {#if !authState.isAuthenticated}
           <button class="cta pw-cta" type="button" onclick={() => void goto('/auth?mode=signup&redirect=checkout')}>
