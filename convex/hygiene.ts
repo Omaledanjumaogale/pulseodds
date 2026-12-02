@@ -233,35 +233,13 @@ export const hygieneSweep = internalMutation({
       await ctx.runMutation(internal.email.sweepExpiredTokens, {});
     } catch { /* nothing pending — fine */ }
 
-    // 9) Convex auth tables — sessions + refresh tokens older than 24h are
-    //    dead storage. Bounded by the shared delete budget.
-    if (summary.total < MAX_DELETES) {
-      const sessionCutoff = now - 24 * 60 * 60 * 1000;
-      try {
-        const sessions = await ctx.db.query('authSessions').collect();
-        for (const s of sessions) {
-          const exp = (s as any).expirationTime ?? (s as any).expiresAt ?? 0;
-          if (!exp || exp < sessionCutoff) {
-            await ctx.db.delete(s._id);
-            summary.authSessions++;
-            summary.total++;
-          }
-        }
-      } catch { /* table may not exist */ }
-    }
-    if (summary.total < MAX_DELETES) {
-      try {
-        const tokens = await ctx.db.query('authRefreshTokens').collect();
-        for (const t of tokens) {
-          const exp = (t as any).expirationTime ?? (t as any).expiresAt ?? 0;
-          if (!exp || exp < now - 5 * 60 * 1000) {
-            await ctx.db.delete(t._id);
-            summary.authRefreshTokens++;
-            summary.total++;
-          }
-        }
-      } catch { /* table may not exist */ }
-    }
+    // 9) Convex auth tables — delegated to the bounded pager in
+    //    authMaintenance.ts. NEVER `collect()` authRefreshTokens here: it holds
+    //    millions of rows, so the read throws and the old catch swallowed the
+    //    failure, which is why this table grew forever.
+    try {
+      await ctx.scheduler.runAfter(0, internal.authMaintenance.pruneAuthTokens, { batches: 4 });
+    } catch { /* scheduler unavailable — the dedicated cron still runs */ }
 
     // Stamp cron health so /api/health reflects the sweep.
     try {

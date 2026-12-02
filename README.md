@@ -206,6 +206,47 @@ The Convex backend defines these core tables in `convex/schema.ts` (plus auth, t
 7. **`predictorMatches`**: Daily fixture datasets, odds snapshots, and market availability.
 8. **`predictorVerdicts`**: AI-generated match reports, citations, and LLM metadata.
 
+### Storage: Convex control plane + Cloudflare R2 data plane
+
+The free Convex plan caps database storage, so the two tables that grow without
+bound are handled explicitly:
+
+**1. `predictionEvidence` heavy payload offload (R2)**
+
+Each row carries a write-once `report` (AI verdict text) and `odds` snapshot.
+Those blobs are moved to R2; Convex keeps a small row with `publishedPicks`,
+the scoreline, `reportTop3` and a pointer (`payloadKey`, `payloadBytes`,
+`payloadArchivedAt`). Nothing is lost and nothing is stripped until its upload
+has succeeded.
+
+1. Create the bucket once: `npx wrangler r2 bucket create pulseodds-blobs`
+2. The binding is declared in `wrangler.toml` (`BLOB` → `pulseodds-blobs`). If
+the Pages project does not pick it up, add the same R2 binding in
+**Pages → Settings → Functions → R2 bucket bindings**.
+3. Set a shared secret as `R2_PROXY_TOKEN` in **both** places:
+   - Pages project environment variables
+   - the Convex deployment environment (`npx convex env set R2_PROXY_TOKEN ...`)
+4. Point Convex at the guarded Pages route:
+   `npx convex env set R2_PROXY_URL https://pulseodds.ewinproject.org/blob`
+5. Super admin → run `evidenceArchive:startEvidenceBackfill` (Mutation tab), or
+   wait for the `evidence-archive-offload` cron (every 30 minutes). Progress:
+   `evidenceArchive:archiveStatus` (query).
+
+Until `R2_PROXY_URL` + `R2_PROXY_TOKEN` are set the backfill is a no-op and all
+data stays in Convex — configuration can never delete an archive.
+
+**2. `authRefreshTokens` pruning**
+
+`@convex-dev/auth` inserts a new refresh-token row on every rotation and never
+deletes the used ones (a live deployment reached 4.2M rows). The old sweep used
+`collect()`, which cannot read a table that size, so it silently deleted
+nothing. `convex/authMaintenance.ts` pages through the table with cursors,
+deletes only expired or long-used tokens (never the active one), and chains
+itself until drained. It runs every 15 minutes (`auth-token-prune`) and can be
+triggered at once from the admin console (`authMaintenance:drainAuthTokens`).
+The client also caps refresh-token minting to once every two minutes so a
+reconnect storm cannot recreate the backlog.
+
 ---
 
 ## 🚀 Getting Started

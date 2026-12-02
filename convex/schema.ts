@@ -313,7 +313,13 @@ export default defineSchema({
     predictionEvidence: defineTable({
       dayKey: v.string(), sportId: PREDICTOR_SPORT_IDS, matchId: v.string(),
       capturedAt: v.number(), startTime: v.number(), modelVersion: v.string(),
-      source: v.string(), dataQuality: v.optional(v.string()), odds: v.any(), report: v.any(),
+      source: v.string(), dataQuality: v.optional(v.string()),
+      // Heavy payloads live in Cloudflare R2 once archived (see evidenceArchive.ts);
+      // these stay optional so an archived row and a freshly written row share the
+      // same table shape. `payloadKey` is the R2 object key, `payloadBytes` its size.
+      odds: v.optional(v.any()), report: v.optional(v.any()),
+      reportTop3: v.optional(v.any()), payloadKey: v.optional(v.string()),
+      payloadBytes: v.optional(v.number()), payloadArchivedAt: v.optional(v.number()),
       publishedPicks: v.optional(v.array(v.object({marketId:v.string(),marketTitle:v.string(),label:v.string(),probability:v.number(),odds:v.number(),priceVerified:v.optional(v.boolean()),margin:v.optional(v.number()),ev:v.optional(v.number()),confluenceTier:v.optional(v.string())}))),
       decisions: v.optional(v.any()), rulesVersion: v.optional(v.string()),
       periodScores: v.optional(v.record(v.string(),v.object({home:v.number(),away:v.number()}))),

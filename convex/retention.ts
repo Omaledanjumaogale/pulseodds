@@ -34,7 +34,6 @@ import { retentionDaysFromEnv,
 const PREDICTOR_SPORT_IDS = ['football', 'basketball', 'tennis', 'hockey', 'baseball'] as const;
 
 const MS_PER_DAY = 86_400_000;
-const MS_PER_5_MIN = 5 * 60 * 1000;
 
 declare const process: { env: Record<string, string | undefined> };
 
@@ -201,39 +200,13 @@ export const purgeAggressive = internalMutation({
       }
     }
 
-    // 4. Convex auth tables — authSessions / authAccounts / authRefreshTokens.
-    //    authSessions + authRefreshTokens are the primary growth sources per the
-    //    user; wipe anything older than 24h (well past any active session).
-    if (summary.total < maxDeletes) {
-      const sessionCutoff = now - 24 * 60 * 60 * 1000;
-      try {
-        const sessions = await ctx.db.query('authSessions').collect();
-        for (const s of sessions) {
-          if (summary.total >= maxDeletes) break;
-          const exp = (s as any).expirationTime ?? (s as any).expiresAt ?? 0;
-          if (!exp || exp < sessionCutoff) {
-            await ctx.db.delete(s._id);
-            summary.authSessions++;
-            summary.total++;
-          }
-        }
-      } catch { /* table may not exist */ }
-    }
-
-    if (summary.total < maxDeletes) {
-      try {
-        const refreshTokens = await ctx.db.query('authRefreshTokens').collect();
-        for (const t of refreshTokens) {
-          if (summary.total >= maxDeletes) break;
-          const exp = (t as any).expirationTime ?? (t as any).expiresAt ?? 0;
-          if (!exp || exp < now - MS_PER_5_MIN) {
-            await ctx.db.delete(t._id);
-            summary.authRefreshTokens++;
-            summary.total++;
-          }
-        }
-      } catch { /* table may not exist */ }
-    }
+    // 4. Convex auth tables — authSessions / authRefreshTokens.
+    //    These hold millions of rows on a live deployment, so they are NOT
+    //    scanned here (an unbounded `collect()` throws and the catch would hide
+    //    it). authMaintenance.ts pages through them instead.
+    try {
+      await ctx.scheduler.runAfter(0, internal.authMaintenance.pruneAuthTokens, { batches: 8 });
+    } catch { /* scheduler unavailable — the dedicated cron still runs */ }
 
     if (summary.total < maxDeletes) {
       try {

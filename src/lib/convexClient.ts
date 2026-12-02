@@ -309,6 +309,12 @@ export type RefreshOutcome =
 
 let refreshInFlight: Promise<RefreshOutcome> | null = null;
 
+// Every rotation makes @convex-dev/auth INSERT a new `authRefreshTokens` row, so
+// a reconnect storm (or a server that keeps rejecting a locally-valid token)
+// must not mint one per attempt. Reuse the token we minted moments ago instead.
+const MIN_MINT_INTERVAL_MS = 2 * 60 * 1000;
+let lastMintAt = 0;
+
 /**
  * Mint a fresh JWT from the stored refresh token. Convex Auth's `signIn` action
  * accepts `{ refreshToken }` and returns a new token pair, which is exactly how
@@ -320,6 +326,17 @@ let refreshInFlight: Promise<RefreshOutcome> | null = null;
  */
 export async function refreshAuthSession(): Promise<RefreshOutcome> {
   if (refreshInFlight) return refreshInFlight;
+
+  // Throttle: a locally-valid token minted minutes ago is reused as-is.
+  if (
+    pendingAuthToken &&
+    pendingRefreshToken &&
+    lastMintAt > 0 &&
+    Date.now() - lastMintAt < MIN_MINT_INTERVAL_MS &&
+    !isAuthTokenStale(pendingAuthToken)
+  ) {
+    return { status: 'refreshed', token: pendingAuthToken, refreshToken: pendingRefreshToken };
+  }
 
   refreshInFlight = (async (): Promise<RefreshOutcome> => {
     try {
@@ -345,6 +362,7 @@ export async function refreshAuthSession(): Promise<RefreshOutcome> {
         const nextRefreshToken =
           typeof tokens?.refreshToken === 'string' ? tokens.refreshToken : refreshToken;
         setAuthTokens({ token, refreshToken: nextRefreshToken });
+        lastMintAt = Date.now();
         return { status: 'refreshed', token, refreshToken: nextRefreshToken };
       } catch (err: any) {
         pendingAuthToken = previousToken;

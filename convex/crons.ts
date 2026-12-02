@@ -85,4 +85,18 @@ crons.interval('db-hygiene-sweep', { minutes: 360 }, internal.hygiene.hygieneSwe
 // ── Subscription-expiry enforcement — every 6 hours ───────────────────────────
 crons.interval('subscription-expiry-enforce', { minutes: 360 }, internal.users.expireLapsedSubscriptions, {});
 
+// ── Cloudflare R2 offload — every 30 minutes ─────────────────────────────────
+// Moves the bulky `predictionEvidence` report/odds JSON out of Convex into R2,
+// leaving a pointer + small metadata row behind. Idempotent and fail-open: rows
+// are only stripped after their upload succeeded. Cron.ts is where every other
+// storage job lives, so this stays next to the retention sweep.
+crons.interval('evidence-archive-offload', { minutes: 30 }, internal.evidenceArchive.runEvidenceBackfill, { batches: 12 });
+
+// ── Auth refresh-token pruning — every 15 minutes ────────────────────────────
+// @convex-dev/auth inserts a row per token rotation and never deletes the used
+// ones. This pager deletes expired/used tokens in bounded cursor pages and
+// chains itself until the backlog is gone. The old `collect()` sweep could
+// never complete, which is how the table reached millions of documents.
+crons.interval('auth-token-prune', { minutes: 15 }, internal.authMaintenance.pruneAuthTokens, { batches: 40 });
+
 export default crons;
