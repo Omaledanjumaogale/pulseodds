@@ -123,6 +123,12 @@ crons.interval('ewin-signal-sweep', { minutes: 1440 }, internal.ewinBridge.sweep
 // gated (min 40 samples, 30% learning rate, drift rollback).
 crons.daily('ewin-model-retrain', { hourUTC: 1, minuteUTC: 20 }, internal.ewinModel.runRetrain, { cursor: null, pages: 0 });
 
+// ── E-WIN peer shadow grading — daily at 01:45 UTC ────────────
+// Grades finished peer-model fixtures against their real scores into the
+// SEPARATE shadow store, so CaveBettor/PuntersEdge calibration is measured
+// without ever training the blend on prices derived from those same models.
+crons.daily('ewin-shadow-grade', { hourUTC: 1, minuteUTC: 45 }, internal.ewinModel.gradePeerSettlements, {});
+
 // ── Predictor 7-day window filler — every 6 hours ─────────────
 // Keeps days 2–6 of every predictor sport populated with real fixtures without
 // LLM spend, so the date window is never empty straight after a refresh.

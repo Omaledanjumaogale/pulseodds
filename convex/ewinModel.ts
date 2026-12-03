@@ -27,6 +27,7 @@ import { action, internalAction, internalMutation, internalQuery, query } from '
 import { internal } from './_generated/api';
 import { requireAdmin, requireAdminInAction, requireMasterPass } from './access';
 import { gradeSelection } from '../src/lib/predictorTypes';
+import { peerScopeShadowObservations, shadowScores } from '../src/lib/ewinShadow';
 import {
   DEFAULT_WEIGHTS,
   EWIN_SOURCES,
@@ -359,6 +360,77 @@ export const recomputeWeights = internalMutation({
   }
 });
 
+// ── Shadow grading: a peer's own number, measured honestly ───────────────────
+//
+// Peer-model fixtures never enter `ewinObservations` (their prices are derived
+// from the same models, so grading them would be circular). Without a separate
+// track, the peer weights had no measured record at all. This pass grades those
+// fixtures against the real final score into `ewinShadowGrades`, which the
+// weight learner NEVER reads: it exists to report each peer's calibration to
+// the model console, not to promote anything.
+
+const SHADOW_SPORTS = ['football', 'basketball', 'tennis', 'hockey', 'baseball'] as const;
+const SHADOW_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
+const SHADOW_RETENTION_MS = 120 * 24 * 60 * 60 * 1000;
+
+export const gradePeerSettlements = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const now = Date.now();
+    const from = now - SHADOW_WINDOW_MS;
+    let seen = 0;
+    let written = 0;
+
+    for (const sportId of SHADOW_SPORTS) {
+      const rows = await ctx.db
+        .query('predictorMatches')
+        .withIndex('by_sport_startTime', (q) => q.eq('sportId', sportId).gte('startTime', from))
+        .take(300);
+      for (const row of rows) {
+        if (row.dataQuality !== 'peer-model' || !row.finalScore) continue;
+        seen += 1;
+        const observations = peerScopeShadowObservations({
+          peer: row.source,
+          matchId: row.matchId,
+          sportId: row.sportId as (typeof SHADOW_SPORTS)[number],
+          dayKey: row.dayKey,
+          homeTeam: row.homeTeam,
+          awayTeam: row.awayTeam,
+          finalScore: row.finalScore,
+          scope: row.scopes as any
+        });
+        for (const observation of observations) {
+          const existing = await ctx.db
+            .query('ewinShadowGrades')
+            .withIndex('by_key', (q) => q.eq('key', observation.key))
+            .unique();
+          if (existing) continue;
+          await ctx.db.insert('ewinShadowGrades', { ...observation, createdAt: now });
+          written += 1;
+        }
+      }
+    }
+
+    // The shadow store is a bounded report, not an archive.
+    const stale = await ctx.db
+      .query('ewinShadowGrades')
+      .withIndex('by_created', (q) => q.lt('createdAt', now - SHADOW_RETENTION_MS))
+      .take(300);
+    for (const row of stale) await ctx.db.delete(row._id);
+
+    return { seen, written, pruned: stale.length };
+  }
+});
+
+/** Per-peer shadow calibration (Brier / log-loss / hit rate). Report only. */
+export const shadowReport = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const rows = await ctx.db.query('ewinShadowGrades').take(4000);
+    return shadowScores(rows.map((r) => ({ peer: r.peer, probability: r.probability, outcome: r.outcome })));
+  }
+});
+
 // ── Public surface ───────────────────────────────────────────────────────────
 
 export const state = query({
@@ -424,17 +496,20 @@ export const adminStatus = query({
   args: {},
   handler: async (ctx) => {
     await requireAdmin(ctx);
-    const [model, observations, signals] = await Promise.all([
+    const [model, observations, signals, shadow] = await Promise.all([
       ctx.db.query('ewinModelState').withIndex('by_scope', (q) => q.eq('scope', 'all')).unique(),
       ctx.db.query('ewinObservations').take(1),
-      ctx.db.query('ewinSignals').take(1)
+      ctx.db.query('ewinSignals').take(1),
+      ctx.db.query('ewinShadowGrades').take(4000)
     ]);
     return {
       model: model
         ? { version: model.version, weights: model.weights, brier: model.brier, samples: model.samples, status: model.status, updatedAt: model.updatedAt }
         : null,
       hasObservations: observations.length > 0,
-      hasSignals: signals.length > 0
+      hasSignals: signals.length > 0,
+      // Shown for transparency; never an input to the promoted weights.
+      shadow: shadowScores(shadow.map((r) => ({ peer: r.peer, probability: r.probability, outcome: r.outcome })))
     };
   }
 });

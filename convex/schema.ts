@@ -592,6 +592,24 @@ export default defineSchema({
     .index('by_source', ['source', 'createdAt'])
     .index('by_created', ['createdAt']),
 
+  // SHADOW TRACK: peer-model fixtures graded against real final scores. Kept
+  // strictly apart from `ewinObservations` so the weight learner never reads a
+  // model's grade of itself; the shadow track only REPORTS how calibrated each
+  // peer's own published number is.
+  ewinShadowGrades: defineTable({
+    key: v.string(),
+    peer: v.string(),
+    sportId: PREDICTOR_SPORT_IDS,
+    marketFamily: v.string(),
+    probability: v.number(),
+    outcome: v.number(),
+    dayKey: v.string(),
+    createdAt: v.number()
+  })
+    .index('by_key', ['key'])
+    .index('by_peer_created', ['peer', 'createdAt'])
+    .index('by_created', ['createdAt']),
+
   // Promoted ensemble weights + measured reliability (single row, scope 'all').
   ewinModelState: defineTable({
     scope: v.string(),

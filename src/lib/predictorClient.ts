@@ -47,13 +47,17 @@ export async function fetchPredictorMatchesInRange(
  * which edge-caches the CaveBettor and PuntersEdge payloads. Used to fill the
  * schedule immediately instead of waiting for the next Convex cache cycle.
  * Rejects on network/HTTP failure so the caller can fall back silently.
+ *
+ * The feed is requested per sport (`?sport=`) so a phone downloads only the
+ * slate it is about to render instead of every peer fixture, and Cloudflare
+ * caches each sport's document separately.
  */
 export async function fetchLiveFixtures(
   sportId: PredictorSportId,
   fromDay: string,
   toDay: string
 ): Promise<LivePeerFeed> {
-  const res = await fetch('/ewin/fixtures', {
+  const res = await fetch(`/ewin/fixtures?sport=${encodeURIComponent(sportId)}`, {
     headers: { Accept: 'application/json' },
     signal: AbortSignal.timeout(12_000)
   });

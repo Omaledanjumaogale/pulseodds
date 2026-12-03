@@ -332,6 +332,14 @@ export const pushSignals = action({
 const PEER_SPORT_IDS = ['football', 'basketball', 'tennis', 'hockey', 'baseball'] as const;
 const PEER_FIXTURE_LIMIT = 60;
 
+/** Peer status strings → the predictor's three-state status. */
+function peerMatchStatus(raw: unknown): 'upcoming' | 'inplay' | 'finished' {
+  const value = String(raw ?? '').trim().toLowerCase();
+  if (value === 'finished' || value === 'ft' || value === 'ended' || value === 'final') return 'finished';
+  if (value === 'live' || value === 'inplay' || value === 'in-play' || value === 'playing') return 'inplay';
+  return 'upcoming';
+}
+
 export const upsertPeerFixtures = internalMutation({
   args: { peer: v.string(), items: v.array(v.any()), limit: v.optional(v.number()) },
   handler: async (ctx, args) => {
@@ -355,6 +363,9 @@ export const upsertPeerFixtures = internalMutation({
       const scope = buildPeerScope(item.sportId, item.homeTeam, item.awayTeam, item.forecast);
       if (!scope) continue;
 
+      const status = peerMatchStatus(item.status);
+      const finalScore = item.finalScore;
+
       const existing = await ctx.db
         .query('predictorMatches')
         .withIndex('by_sport_day_team', (q) =>
@@ -365,7 +376,21 @@ export const upsertPeerFixtures = internalMutation({
             .eq('awayTeam', item.awayTeam)
         )
         .first();
-      if (existing) continue;
+      if (existing) {
+        // A peer fixture that has since kicked off or finished must carry its
+        // state through, otherwise it can never leave the Upcoming tab and the
+        // shadow grading track never sees a result.
+        if (
+          existing.dataQuality === 'peer-model' &&
+          (existing.status !== status || (finalScore && existing.finalScore !== finalScore))
+        ) {
+          await ctx.db.patch(existing._id, {
+            status,
+            ...(finalScore ? { finalScore } : {})
+          });
+        }
+        continue;
+      }
 
       await ctx.db.insert('predictorMatches', {
         dayKey: item.dayKey,
@@ -380,7 +405,8 @@ export const upsertPeerFixtures = internalMutation({
         marketsAvailable: Object.keys(scope.markets),
         scopes: scope,
         dataQuality: 'peer-model',
-        status: 'upcoming' as const,
+        status,
+        ...(finalScore ? { finalScore } : {}),
         createdAt: now
       });
       inserted.push({

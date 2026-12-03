@@ -10,7 +10,7 @@
 //   GET  /ewin/manifest            public descriptor (apps, deep links, model)
 //   GET  /ewin/health              public health (peer config, snapshot age)
 //   GET  /ewin/live                public live snapshot (publisher-curated)
-//   GET  /ewin/fixtures            live peer fixtures (CaveBettor + PuntersEdge)
+//   GET  /ewin/fixtures?sport=x    live peer fixtures (CaveBettor + PuntersEdge)
 //   GET  /ewin/signals/<sport>/<day>  INTERNAL peer signals (Bearer token)
 //   POST /ewin/publish             publish a live snapshot (Bearer token)
 //
@@ -41,6 +41,30 @@ const PEERS = [
   { id: 'puntersedge', name: 'PuntersEdge', url: 'https://puntersedge.ewinproject.org', feed: 'https://puntersedge.ewinproject.org/api/preview', capability: 'walk-forward calibrated pricing + value board' }
 ];
 const SITE = 'https://pulseodds.ewinproject.org';
+// Hard caps so a peer that suddenly publishes a huge slate cannot turn the
+// mobile fixture feed into a multi-megabyte download.
+const MAX_FIXTURES_PER_PEER = 200;
+
+// The peers spell sports differently (`iceHockey`, `soccer`, bare `NBA`). The
+// predictor's five sport ids are the only contract, so map before filtering.
+const SPORT_ALIASES = {
+  nba: 'basketball',
+  basketball: 'basketball',
+  football: 'football',
+  soccer: 'football',
+  tennis: 'tennis',
+  hockey: 'hockey',
+  icehockey: 'hockey',
+  'ice hockey': 'hockey',
+  nhl: 'hockey',
+  baseball: 'baseball',
+  mlb: 'baseball'
+};
+
+/** @param {unknown} raw */
+function sportOf(raw) {
+  return SPORT_ALIASES[String(raw ?? '').trim().toLowerCase()] ?? '';
+}
 
 /** @param {number} status @param {unknown} payload @param {number} [maxAge] */
 function json(status, payload, maxAge = 0) {
@@ -75,16 +99,20 @@ function bearer(request) {
  * predictor only needs identity, kickoff, state and model probabilities, so the
  * edge response stays light on mobile data.
  * @param {any} payload
+ * @param {string} [sport] predictor sport id ('' = every sport)
  */
-function slimCaveBettor(payload) {
+function slimCaveBettor(payload, sport = '') {
   const rows = Array.isArray(payload && payload.fixtures) ? payload.fixtures : [];
   const bets = (/** @type {any} */ group) =>
     (Array.isArray(group) ? group : [])
       .slice(0, 8)
       .map((bet) => ({ selection: bet && bet.selection, modelProbability: bet && (bet.modelProbability ?? bet.modelProb) }));
+  const kept = rows
+    .filter((row) => !sport || sportOf(row && row.fixture && row.fixture.sport) === sport)
+    .slice(0, MAX_FIXTURES_PER_PEER);
   return {
-    count: rows.length,
-    fixtures: rows.map((row) => {
+    count: kept.length,
+    fixtures: kept.map((row) => {
       const fx = (row && row.fixture) || {};
       return {
         fixture: { id: fx.id, sport: fx.sport, kickoff: fx.kickoff, status: fx.status, score: fx.score },
@@ -95,6 +123,46 @@ function slimCaveBettor(payload) {
         confidence: row && row.confidence,
         valueBets: bets(row && row.valueBets),
         recommended: bets(row && row.recommended ? [row.recommended] : [])[0]
+      };
+    })
+  };
+}
+
+/**
+ * Strip PuntersEdge's preview to the fields the fixture contract consumes
+ * (identity, kickoff, league, one headline model probability). The raw preview
+ * carries full boards per fixture; the predictor only needs the headline.
+ * @param {any} payload
+ * @param {string} [sport] predictor sport id ('' = every sport)
+ */
+function slimPuntersEdge(payload, sport = '') {
+  const root = payload || {};
+  const rows = Array.isArray(root)
+    ? root
+    : [root.previewFixtures, root.projections, root.games, root.fixtures].find(Array.isArray) || [];
+  const kept = rows
+    .filter((row) => !sport || sportOf(row && row.sport) === sport)
+    .slice(0, MAX_FIXTURES_PER_PEER);
+  return {
+    count: kept.length,
+    fixtures: kept.map((row) => {
+      const headline = (row && (row.headline ?? row.recommended)) || null;
+      return {
+        id: row && (row.id ?? row.fixtureId),
+        sport: row && row.sport,
+        league: row && (row.league ?? row.country),
+        home: row && (row.home ?? row.homeTeam),
+        away: row && (row.away ?? row.awayTeam),
+        kickoff: row && (row.kickoff ?? row.kickoffTime ?? row.startTime),
+        ...(headline
+          ? {
+              headline: {
+                selection: headline.selection,
+                modelProb: headline.modelProb ?? headline.modelProbability ?? headline.probability
+              }
+            }
+          : {}),
+        ...(row && row.confidence !== undefined ? { confidence: row.confidence } : {})
       };
     })
   };
@@ -138,7 +206,7 @@ function manifest() {
       manifest: `${SITE}/ewin/manifest`,
       health: `${SITE}/ewin/health`,
       live: `${SITE}/ewin/live`,
-      fixtures: `${SITE}/ewin/fixtures`,
+      fixtures: `${SITE}/ewin/fixtures?sport={football|basketball|tennis|hockey|baseball}`,
       signals: `${SITE}/ewin/signals/{sport}/{day}`,
       push: 'https://gallant-minnow-735.eu-west-1.convex.site/ewin/signals',
       predictor: `${SITE}/predictor`
@@ -196,8 +264,13 @@ export async function onRequest({ request, env, params }) {
     }
 
     if (route === 'fixtures') {
+      // Per-sport slicing: `?sport=football` returns only that sport from both
+      // peers. Cloudflare caches each query string separately, so the mobile
+      // predictor pulls one lean, sport-scoped document instead of the whole
+      // slate. Omitting the param keeps the full payload for /live.
+      const sport = sportOf(new URL(request.url).searchParams.get('sport'));
       const fetchedAt = Date.now();
-      const out = { ok: true, fetchedAt, cavebettor: null, puntersedge: null, errors: {} };
+      const out = { ok: true, fetchedAt, sport: sport || 'all', cavebettor: null, puntersedge: null, errors: {} };
       await Promise.all(
         Object.entries(FIXTURE_FEEDS).map(async ([peer, url]) => {
           try {
@@ -210,7 +283,7 @@ export async function onRequest({ request, env, params }) {
               return;
             }
             const body = await readPeerJson(res);
-            out[peer] = peer === 'cavebettor' ? slimCaveBettor(body) : body;
+            out[peer] = peer === 'cavebettor' ? slimCaveBettor(body, sport) : slimPuntersEdge(body, sport);
           } catch (error) {
             out.errors[peer] = String((error && error.message) || error).slice(0, 120);
           }
