@@ -1,4 +1,16 @@
-import{expect,it}from'vitest';import{loginDestination}from'./loginDestination';
-it('routes paid Punter access after a trial to a screener without granting predictor access',()=>{expect(loginDestination({isSubscribed:true,hasMasterPass:false})).toBe('/football');expect(loginDestination({isSubscribed:true,hasMasterPass:false},'/predictor')).toBe('/checkout');});
-it('routes administrator, Master and unsubscribed accounts appropriately',()=>{expect(loginDestination({isAdmin:true,isSubscribed:true,hasMasterPass:true})).toBe('/admin');expect(loginDestination({isSubscribed:true,hasMasterPass:true})).toBe('/predictor');expect(loginDestination({isSubscribed:false},'/football')).toBe('/checkout');});
-it('preserves safe destinations and rejects external or unauthorized admin destinations',()=>{expect(loginDestination({isSubscribed:true},'/tennis?scope=first')).toBe('/tennis?scope=first');expect(loginDestination({isSubscribed:true},'//example.com')).toBe('/football');expect(loginDestination({isSubscribed:true},'/admin')).toBe('/football');});
+import { expect, it } from 'vitest';
+import { loginDestination } from './loginDestination';
+
+it('preserves safe destinations and rejects external or unauthorized admin destinations',()=>{
+  expect(loginDestination({isSubscribed:true},'/predictor?scope=first')).toBe('/predictor?scope=first');
+  expect(loginDestination({isSubscribed:true},'//example.com')).toBe('/predictor');
+  expect(loginDestination({isSubscribed:true},'/admin')).toBe('/predictor');
+});
+
+it('sends every subscriber to the AI Predictor and non-subscribers to checkout',()=>{
+  expect(loginDestination({isSubscribed:true,hasMasterPass:true})).toBe('/predictor');
+  expect(loginDestination({isSubscribed:true})).toBe('/predictor');
+  expect(loginDestination({isAdmin:true,isSubscribed:true})).toBe('/admin');
+  expect(loginDestination({isSubscribed:false})).toBe('/checkout');
+  expect(loginDestination({isSubscribed:true},'/predictor')).toBe('/predictor');
+});

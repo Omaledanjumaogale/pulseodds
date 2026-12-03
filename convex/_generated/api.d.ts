@@ -31,6 +31,8 @@ import type * as email from "../email.js";
 import type * as errorLog from "../errorLog.js";
 import type * as evidenceArchive from "../evidenceArchive.js";
 import type * as evidenceMetrics from "../evidenceMetrics.js";
+import type * as ewinBridge from "../ewinBridge.js";
+import type * as ewinModel from "../ewinModel.js";
 import type * as featureFlags from "../featureFlags.js";
 import type * as http from "../http.js";
 import type * as hygiene from "../hygiene.js";
@@ -100,6 +102,8 @@ declare const fullApi: ApiFromModules<{
   errorLog: typeof errorLog;
   evidenceArchive: typeof evidenceArchive;
   evidenceMetrics: typeof evidenceMetrics;
+  ewinBridge: typeof ewinBridge;
+  ewinModel: typeof ewinModel;
   featureFlags: typeof featureFlags;
   http: typeof http;
   hygiene: typeof hygiene;

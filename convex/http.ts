@@ -3,6 +3,7 @@ import { auth } from "./auth";
 import { httpAction } from "./_generated/server";
 import { api, internal } from "./_generated/api";
 import { verifiedPayment, validWebhookSignature } from './paymentValidation';
+import { normalisePeerPayload, peerSecretMatches } from './ewinBridge';
 
 declare const process: { env: Record<string, string | undefined> };
 
@@ -131,6 +132,71 @@ http.route({
         headers: { "Content-Type": "application/json" }
       });
     }
+  })
+});
+
+// ── E-WIN peer signal ingest ────────────────────────────────────────────────
+// Sister apps (CaveBettor, PuntersEdge) push their forecasts for the same
+// fixtures here. Bearer token = EWIN_PEER_TOKEN on this deployment. The body is
+// normalised by the shared adapter, so a peer can keep publishing its own
+// shape ({fixtures:[…]}, {predictions:[…]} or a bare array).
+const EWIN_CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+  'Cache-Control': 'no-store'
+};
+
+http.route({
+  path: '/ewin/signals',
+  method: 'OPTIONS',
+  handler: httpAction(async () => new Response(null, { status: 204, headers: EWIN_CORS }))
+});
+
+http.route({
+  path: '/ewin/signals',
+  method: 'POST',
+  handler: httpAction(async (ctx, request) => {
+    const header = request.headers.get('authorization') || '';
+    const token = header.replace(/^Bearer\s+/i, '').trim();
+    if (!peerSecretMatches(token)) {
+      return new Response(JSON.stringify({ error: 'Unauthorized peer token.' }), {
+        status: 401,
+        headers: { ...EWIN_CORS, 'Content-Type': 'application/json' }
+      });
+    }
+    let body: any;
+    try {
+      body = await request.json();
+    } catch {
+      return new Response(JSON.stringify({ error: 'Invalid JSON body.' }), {
+        status: 400,
+        headers: { ...EWIN_CORS, 'Content-Type': 'application/json' }
+      });
+    }
+    const peer = String(body?.peer ?? '').toLowerCase();
+    if (peer !== 'cavebettor' && peer !== 'puntersedge') {
+      return new Response(JSON.stringify({ error: 'Unknown peer. Use cavebettor or puntersedge.' }), {
+        status: 400,
+        headers: { ...EWIN_CORS, 'Content-Type': 'application/json' }
+      });
+    }
+    const items = normalisePeerPayload(body?.payload ?? body?.signals ?? body, {});
+    if (!items.length) {
+      return new Response(JSON.stringify({ accepted: 0, error: 'No usable fixtures in payload.' }), {
+        status: 422,
+        headers: { ...EWIN_CORS, 'Content-Type': 'application/json' }
+      });
+    }
+    const result = await ctx.runMutation(internal.ewinBridge.ingestBatch, {
+      peer,
+      source: 'http-push',
+      items
+    });
+    return new Response(JSON.stringify({ ok: true, ...result }), {
+      status: 200,
+      headers: { ...EWIN_CORS, 'Content-Type': 'application/json' }
+    });
   })
 });
 

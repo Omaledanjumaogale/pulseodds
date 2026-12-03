@@ -99,4 +99,33 @@ crons.interval('evidence-archive-offload', { minutes: 30 }, internal.evidenceArc
 // never complete, which is how the table reached millions of documents.
 crons.interval('auth-token-prune', { minutes: 15 }, internal.authMaintenance.pruneAuthTokens, { batches: 40 });
 
+// ── E-WIN peer sync — every 30 minutes ────────────────────────
+// Pulls CaveBettor and PuntersEdge forecasts (their HTTP feed, or the shared R2
+// snapshot when the feed is down). Each peer is independent and fail-open: an
+// unreachable peer contributes nothing and the ensemble falls back to the
+// PulseOdds engine alone.
+crons.interval('ewin-peer-pull', { minutes: 30 }, internal.ewinBridge.pullPeers, {});
+
+// ── E-WIN live snapshot — every 30 minutes ────────────────────
+// Writes `ewin/live/latest.json` to R2 (served by the Pages Function at
+// /ewin/live) so the public bridge and the sister apps see real fixtures and
+// the current model version.
+crons.interval('ewin-live-publish', { minutes: 30 }, internal.ewinBridge.publishSnapshot, {});
+
+// ── E-WIN signal retention — daily ────────────────────────────
+// Peer forecasts are only useful until their match settles; the sweep keeps the
+// signal table flat instead of letting it accumulate every fixture forever.
+crons.interval('ewin-signal-sweep', { minutes: 1440 }, internal.ewinBridge.sweepExpired, {});
+
+// ── E-WIN continuous retraining — daily at 01:20 UTC ──────────
+// Grades settled fixtures, writes one observation per source/selection, then
+// recomputes the ensemble weights from measured Brier / log-loss. Promotion is
+// gated (min 40 samples, 30% learning rate, drift rollback).
+crons.daily('ewin-model-retrain', { hourUTC: 1, minuteUTC: 20 }, internal.ewinModel.runRetrain, { cursor: null, pages: 0 });
+
+// ── Predictor 7-day window filler — every 6 hours ─────────────
+// Keeps days 2–6 of every predictor sport populated with real fixtures without
+// LLM spend, so the date window is never empty straight after a refresh.
+crons.interval('predictor-window-fill', { minutes: 360 }, internal.predictorOrchestrator.fillWindowInternal, { days: 6 });
+
 export default crons;

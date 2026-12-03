@@ -53,6 +53,8 @@
     toggleSelection
   } from '$lib/predictorSelections';
   import { AGENT_DEFS } from '$lib/agentUi';
+  import { teamKeyOf, type EwinSignal } from '$lib/ewinConsensus';
+  import type { EwinWeights } from '$lib/ewinModels';
   import type { Analysis, Pick } from '$lib/engine';
 
   let {
@@ -120,6 +122,25 @@
   let loading = $state(true);
   let error = $state('');
   let now = $state(Date.now());
+
+  // E-WIN peer forecasts + promoted ensemble weights. Both are optional: when
+  // the Convex backend or a peer is unavailable the cards simply show the
+  // PulseOdds engine probability.
+  let ewinSignals = $state<EwinSignal[]>([]);
+  let ewinWeights = $state<EwinWeights | null>(null);
+
+  const ewinIndex = $derived.by(() => {
+    const map = new Map<string, EwinSignal>();
+    for (const signal of ewinSignals) {
+      if (signal.matchId) map.set(signal.matchId, signal);
+      if (signal.teamKey) map.set(signal.teamKey, signal);
+    }
+    return map;
+  });
+
+  function signalFor(m: PredictorMatch): EwinSignal | null {
+    return ewinIndex.get(m.matchId) ?? ewinIndex.get(teamKeyOf(m.homeTeam, m.awayTeam)) ?? null;
+  }
 
   // ── Selection workflow state ─────────────────────────────────────────────────
   let phase = $state<Phase>('select');
@@ -514,6 +535,20 @@
       if (epoch === sportEpoch) unsubs.push(u);
       else u();
     });
+    // Cross-app forecasts from the E-WIN bridge (CaveBettor + PuntersEdge).
+    void subscribeConvexQuery<EwinSignal[]>(api.ewinBridge.listSignalsRange, { sportId: sid, fromDay: fromDayArg, toDay: toDayArg }, (list) => {
+      if (Array.isArray(list) && epoch === sportEpoch) ewinSignals = list;
+    }, onErr('signals')).then((u) => {
+      if (epoch === sportEpoch) unsubs.push(u);
+      else u();
+    });
+    // Promoted ensemble weights (learned nightly from settled fixtures).
+    void subscribeConvexQuery<{ weights?: EwinWeights } | null>(api.ewinModel.state, {}, (state) => {
+      if (state?.weights) ewinWeights = state.weights;
+    }, () => {}).then((u) => {
+      if (epoch === sportEpoch) unsubs.push(u);
+      else u();
+    }).catch(() => {});
   }
 
 $effect(() => {
@@ -531,6 +566,7 @@ $effect(() => {
     sortOrder = 'asc';
     results = [];
     selectNotice = '';
+    ewinSignals = [];
     disposeSubs();
     void loadRange(sid, fj, tj, epoch);
     subscribe(sid, fj, tj, epoch);
@@ -796,6 +832,8 @@ $effect(() => {
                       {@const res = analyzeMatch(match)}
                       <PredictorMatchCard
                         match={match}
+                        consensusSignal={signalFor(match)}
+                        consensusWeights={ewinWeights}
                         analysis={res.analysis}
                         qualifying={res.qualifying}
                         insight={insightFor(match)}
@@ -853,6 +891,8 @@ $effect(() => {
                         {@const res = analyzeMatch(match)}
                         <PredictorMatchCard
                           match={match}
+                          consensusSignal={signalFor(match)}
+                          consensusWeights={ewinWeights}
                           analysis={res.analysis}
                           qualifying={res.qualifying}
                           insight={insightFor(match)}
@@ -938,6 +978,8 @@ $effect(() => {
             {#each results as r (r.match.matchId)}
               <PredictorMatchCard
                 match={r.match}
+                consensusSignal={signalFor(r.match)}
+                consensusWeights={ewinWeights}
                 analysis={r.analysis}
                 qualifying={r.qualifying}
                 {accent}

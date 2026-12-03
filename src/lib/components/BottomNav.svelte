@@ -1,27 +1,14 @@
 <script lang="ts">
   import { page } from '$app/stores';
   import { goto } from '$app/navigation';
-  import SportSvgIcon from './SportSvgIcon.svelte';
+  import { Sparkles, Radio, Ticket } from '@lucide/svelte';
 
-  type SportDef = {
-    id: string;
-    path: string;
-    label: string;
-    accent: string;
-  };
-
-  const sports: SportDef[] = [
-    { id: 'predictor', path: '/predictor', label: 'AI Predictor', accent: '#a78bfa' },
-    { id: 'football',   path: '/football',   label: 'Football',   accent: '#34d399' },
-    { id: 'basketball', path: '/basketball', label: 'Basketball', accent: '#fb923c' },
-    { id: 'tennis',     path: '/tennis',     label: 'Tennis',     accent: '#e879f9' },
-    { id: 'rally',      path: '/rally',      label: 'Table Tennis', accent: '#38bdf8' },
-    { id: 'hockey',     path: '/hockey',     label: 'Ice Hockey', accent: '#60a5fa' },
-    { id: 'baseball',   path: '/baseball',   label: 'Baseball',  accent: '#f472b6' },
-    { id: 'rugby',      path: '/rugby',      label: 'Rugby',     accent: '#a78bfa' },
-    { id: 'cricket',    path: '/cricket',    label: 'Cricket',   accent: '#fbbf24' },
-    { id: 'mma',        path: '/mma',        label: 'MMA',       accent: '#818cf8' },
-    { id: 'volleyball', path: '/volleyball', label: 'Volleyball', accent: '#0891b2' }
+  // The manual sport screeners are retired: the app is the AI Predictor plus the
+  // E-WIN live bridge and the bet slip.
+  const items = [
+    { id: 'predictor', path: '/predictor', label: 'AI Predictor', accent: '#a78bfa', Icon: Sparkles },
+    { id: 'live', path: '/live', label: 'E-WIN Live', accent: '#34d399', Icon: Radio },
+    { id: 'betslip', path: '/betslip', label: 'Bet Slip', accent: '#22d3ee', Icon: Ticket }
   ];
 
   function navigate(path: string) {
@@ -31,23 +18,23 @@
   let currentPath = $derived($page.url.pathname);
 </script>
 
-<nav class="bottom-nav" aria-label="Sport navigation">
+<nav class="bottom-nav" aria-label="Primary navigation">
   <div class="nav-scroll">
-  {#each sports as sport}
-    {@const active = currentPath.startsWith(sport.path)}
+  {#each items as item (item.id)}
+    {@const active = currentPath.startsWith(item.path)}
     <button
       class="nav-item"
       class:active
-      style={`--sport-accent: ${sport.accent}`}
-      aria-label={`Open ${sport.label} screener`}
+      style={`--sport-accent: ${item.accent}`}
+      aria-label={`Open ${item.label}`}
       aria-current={active ? 'page' : undefined}
-      onclick={() => navigate(sport.path)}
+      onclick={() => navigate(item.path)}
       type="button"
     >
       <span class="nav-icon" aria-hidden="true">
-        <SportSvgIcon sport={sport.id as any} size={20} color={active ? sport.accent : 'currentColor'} />
+        <item.Icon size={20} stroke-width={2} color={active ? item.accent : 'currentColor'} />
       </span>
-      <span class="nav-label">{sport.label}</span>
+      <span class="nav-label">{item.label}</span>
       {#if active}
         <span class="nav-dot" aria-hidden="true"></span>
       {/if}
@@ -68,7 +55,6 @@
     backdrop-filter: blur(24px) saturate(180%);
     -webkit-backdrop-filter: blur(24px) saturate(180%);
     border-top: 1px solid var(--c-border);
-    /* Mobile-only */
     display: none;
     width: 100%;
   }
@@ -84,12 +70,7 @@
   }
 
   .nav-scroll::-webkit-scrollbar { display: none; }
-
-  .nav-scroll .nav-item {
-    flex: 0 0 auto;
-    min-width: 72px;
-    width: auto;
-  }
+  .nav-scroll .nav-item { flex: 1 1 0; min-width: 72px; }
 
   @media (min-width: 768px) {
     .bottom-nav { display: none !important; }
@@ -117,14 +98,8 @@
     cursor: pointer;
   }
 
-  .nav-item:hover {
-    color: var(--c-text);
-    background: var(--c-glass-sm);
-  }
-
-  .nav-item.active {
-    color: var(--sport-accent);
-  }
+  .nav-item:hover { color: var(--c-text); background: var(--c-glass-sm); }
+  .nav-item.active { color: var(--sport-accent); }
 
   .nav-icon {
     display: flex;

@@ -82,7 +82,7 @@
     </div>
     <h2 class="showcase-title">The Offline Master Model Framework</h2>
     <p class="showcase-sub">
-      Multi-sport odds &amp; lines analytical constitution. Operates 100% offline with zero web dependencies. Harmonies 5 sports with standalone screeners, cross-scope ledgers, and 4-tier confluence verification.
+      Multi-sport odds &amp; lines analytical constitution. Operates 100% offline with zero web dependencies. Harmonises 5 sports with cross-scope ledgers and 4-tier confluence verification, inside one AI Predictor surface.
     </p>
   </div>
 

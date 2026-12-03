@@ -8,7 +8,7 @@
 import { internalMutation, query } from './_generated/server';
 import { v } from 'convex/values';
 
-const ROWS = ['orchestrator', 'scoreSync', 'pastHistory', 'presence', 'usage', 'retention', 'purge', 'hygiene', 'purgeAggressive', 'authTokens'] as const;
+const ROWS = ['orchestrator', 'scoreSync', 'pastHistory', 'presence', 'usage', 'retention', 'purge', 'hygiene', 'purgeAggressive', 'authTokens', 'ewinPeers', 'ewinModel'] as const;
 export type CronRow = (typeof ROWS)[number];
 
 export const stampCron = internalMutation({

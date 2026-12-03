@@ -19,16 +19,16 @@
   const PLANS: Record<Tier, { label: string; tag: string; amount: number; blurb: string; features: string[]; highlight?: string }> = {
     punter: {
       label: PLAN_LABEL.punter,
-      tag: 'All-Sport Screeners',
+      tag: 'All-Sport AI Predictor',
       amount: PLAN_AMOUNT.punter,
-      blurb: 'Unlock every sport screener + AI Copilot for a full month.',
+      blurb: 'Unlock the AI Predictor across five sports and the E-WIN consensus layer for a full month.',
       features: [
-        '⚽ Football Screener (FT & HT Scope Intelligence)',
-        '🏀 Basketball Screener (Market Expected Totals & Pace)',
-        '🎾 Tennis Screener (MEG & Dual Tiebreak Indicators)',
-        '🏓 Table Tennis Screener (Full Match & Set 1 Sweep Shapes)',
-        '🏒 Ice Hockey Screener (Puck Lines & Overtime Intelligence)',
-        '⚡ Real-Time AI Copilot Analysis & Verdict Projections'
+        '⚽ Football — de-vigged 1X2, totals, BTTS and handicap reads',
+        '🏀 Basketball — moneyline, game totals and pace intelligence',
+        '🎾 Tennis — match winner and total games models',
+        '🏒 Ice Hockey — regulation result and puck-line totals',
+        '⚾ Baseball — moneyline and game total runs',
+        '🔗 E-WIN consensus strip: fused probability, agreement and confidence tier'
       ]
     },
     master: {
@@ -110,9 +110,9 @@
         6000
       );
 
-      // Automatically redirect: master → AI Predictor, punter → football screener.
+      // The AI Predictor is the only product surface — both tiers land there.
       setTimeout(() => {
-        void goto(tier === 'master' ? '/predictor' : '/football');
+        void goto('/predictor');
       }, 2000);
     } catch (err: any) {
       verifyingError = err?.message || 'Failed to verify payment. Please contact support.';
@@ -211,8 +211,8 @@
       </div>
       <h2>Complete Subscription Pass</h2>
       <p class="subtitle">
-        Choose your monthly pass. Punter unlocks every sport screener &amp; AI Copilot — Master
-        adds the AI Predictor with high-confidence picks.
+        Choose your monthly pass. Punter unlocks the AI Predictor across all five sports — Master
+        adds the full E-WIN ensemble with high-confidence consensus picks.
       </p>
     </div>
 
@@ -256,7 +256,7 @@
         <CheckCircle2 size={22} />
         <div>
           <strong>Subscription Pass Active! 🎉</strong>
-          <p>Redirecting you to the sports screeners…</p>
+          <p>Redirecting you to the AI Predictor…</p>
         </div>
       </div>
     {:else if verifyingError}
@@ -281,7 +281,7 @@
       </div>
       <div class="summary-row">
         <span class="label">Access Scope:</span>
-        <strong class="value highlight">{plan === 'master' ? 'All Screeners + AI Predictor' : 'All 5 Sport Screeners + AI Copilot'}</strong>
+        <strong class="value highlight">{plan === 'master' ? 'AI Predictor + E-WIN Ensemble' : 'AI Predictor — 5 Sports'}</strong>
       </div>
       <div class="summary-row price-row">
         <span class="label">Monthly Donation Amount:</span>

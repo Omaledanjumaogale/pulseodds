@@ -547,6 +547,16 @@ export const api = {
   },
   flags: {
     list: 'featureFlags:listFlags'
+  },
+  // Cross-app E-WIN model layer (CaveBettor + PuntersEdge).
+  ewinBridge: {
+    listSignals: 'ewinBridge:listSignals',
+    listSignalsRange: 'ewinBridge:listSignalsRange',
+    peerStatus: 'ewinBridge:peerStatus'
+  },
+  ewinModel: {
+    state: 'ewinModel:state',
+    runs: 'ewinModel:runs'
   }
 };
 

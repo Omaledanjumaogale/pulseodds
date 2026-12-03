@@ -78,7 +78,7 @@
       const suspended = session.reason === 'suspended';
       notify(
         session.reason === 'expired'
-          ? 'Your 3-month free tester trial has ended. Subscribe to keep using the AI Predictor and screeners.'
+          ? 'Your 3-month free tester trial has ended. Subscribe to keep using the AI Predictor.'
           : suspended
             ? 'Your tester access code is suspended. Please contact the administrator — it can be re-activated.'
             : 'Your tester access has been ended. Please contact the administrator or subscribe.',

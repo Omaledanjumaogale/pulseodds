@@ -938,7 +938,16 @@ export const replaceMatches = internalMutation({
       .withIndex('by_sport_day', (q) => q.eq('sportId', args.sportId).eq('dayKey', args.dayKey))
       .collect();
     const prior = new Map<string, (typeof existing)[number]>();
+    // Peer-model fixtures were merged into the schedule by the E-WIN bridge
+    // (CaveBettor / PuntersEdge) because no scraped row existed for that match.
+    // They must survive a pipeline cycle that still has no row for the fixture,
+    // otherwise the populated schedule is wiped every refresh.
+    const peerRows: (typeof existing)[number][] = [];
     for (const m of existing) {
+      if (m.dataQuality === 'peer-model') {
+        peerRows.push(m);
+        continue;
+      }
       prior.set(m.matchId, m);
       await ctx.db.delete(m._id);
     }
@@ -969,6 +978,14 @@ export const replaceMatches = internalMutation({
         createdAt: now
       });
     }
+    // Keep the peer-sourced rows the scraper still has nothing for; drop them
+    // when the pipeline now publishes the same matchId (the scraped version,
+    // with real odds, wins).
+    for (const row of peerRows) {
+      if (keptIds.has(row.matchId)) await ctx.db.delete(row._id);
+      else keptIds.add(row.matchId);
+    }
+
     // Verdict-orphan sweep: matchIds can churn between cycles (source-side
     // slug/name drift), which would otherwise strand a verdict row per cycle —
     // tennis reached 444 verdict rows for 8 matches. Any verdict for this

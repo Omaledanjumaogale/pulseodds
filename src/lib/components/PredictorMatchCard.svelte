@@ -10,6 +10,8 @@
   import PredictorMatchStats from './PredictorMatchStats.svelte';
   import { generateGreatMindsDebate } from '$lib/greatMindsEngine';
   import PredictorVerdictPanel from './PredictorVerdictPanel.svelte';
+  import { consensusPicks, tierColor, tierLabel, type EwinSignal } from '$lib/ewinConsensus';
+  import { DEFAULT_WEIGHTS, type EwinWeights } from '$lib/ewinModels';
 
   let {
     match,
@@ -26,6 +28,8 @@
     finalScore = null as string | null,
     sport = null as PredictorSportId | null,
     showFullCta = true,
+    consensusSignal = null as EwinSignal | null,
+    consensusWeights = null as EwinWeights | null,
     onSelect = () => {},
     onClick = () => {}
   }: {
@@ -43,9 +47,21 @@
     finalScore?: string | null;
     sport?: PredictorSportId | null;
     showFullCta?: boolean;
+    /** Merged CaveBettor/PuntersEdge forecast for this fixture, when published. */
+    consensusSignal?: EwinSignal | null;
+    /** Promoted ensemble weights (falls back to the prior blend). */
+    consensusWeights?: EwinWeights | null;
     onSelect?: () => void;
     onClick?: () => void;
   } = $props();
+
+  // E-WIN consensus: fuse the peer models into the engine probabilities. When a
+  // peer has no forecast the engine pick passes through unchanged.
+  const consensusList = $derived(
+    qualifying.length ? consensusPicks(qualifying, consensusSignal, match, consensusWeights ?? DEFAULT_WEIGHTS) : []
+  );
+  const consensusTop = $derived(consensusList[0] ?? null);
+  const peerVotes = $derived(consensusTop ? consensusTop.sources.filter((s) => s.source !== 'pulseodds') : []);
 
   const cardSport = $derived(sport ?? match.sportId);
 
@@ -214,6 +230,19 @@
       {/if}
     </div>
   </header>
+
+  {#if consensusTop && peerVotes.length > 0}
+    <div class="ewin-strip" style={`--ewin:${tierColor(consensusTop.consensusTier)}`} aria-label="E-WIN consensus forecast">
+      <span class="ewin-badge">{tierLabel(consensusTop.consensusTier)}</span>
+      <span class="ewin-pct">{(consensusTop.consensusProbability * 100).toFixed(1)}%</span>
+      <span class="ewin-delta" class:up={consensusTop.deltaPct > 0} class:down={consensusTop.deltaPct < 0}>
+        {consensusTop.deltaPct > 0 ? '+' : ''}{consensusTop.deltaPct.toFixed(1)}pp
+      </span>
+      <span class="ewin-agree">
+        {peerVotes.map((s) => s.source).join(' + ')} · {Math.round(consensusTop.agreement * 100)}% agreement
+      </span>
+    </div>
+  {/if}
 
   {#if edgePreview}
     <div class="fixture-edge" aria-label="Positive estimated edge preview"><strong>Preferred pick · {edgePreview.label}</strong><span>{edgePreview.marketTitle} · {edgePreview.probability.toFixed(1)}% estimated · @ {edgePreview.odds.toFixed(2)} · positive estimated value</span></div>
@@ -778,5 +807,47 @@
     font-family: var(--font-mono, 'JetBrains Mono', monospace);
     font-size: 11px;
     opacity: 0.95;
+  }
+
+  /* E-WIN consensus strip (PulseOdds + CaveBettor + PuntersEdge) */
+  .ewin-strip {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 8px 0 0;
+    padding: 7px 11px;
+    border-radius: 11px;
+    border: 1px solid color-mix(in srgb, var(--ewin, #22d3ee) 38%, transparent);
+    background: color-mix(in srgb, var(--ewin, #22d3ee) 9%, transparent);
+    font-size: 11px;
+  }
+  .ewin-badge {
+    font-size: 9.5px;
+    font-weight: 900;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--ewin, #22d3ee);
+  }
+  .ewin-pct {
+    font-size: 13px;
+    font-weight: 900;
+    font-variant-numeric: tabular-nums;
+    color: var(--c-text);
+  }
+  .ewin-delta {
+    font-size: 10.5px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    color: var(--c-muted);
+  }
+  .ewin-delta.up { color: #a3e635; }
+  .ewin-delta.down { color: #f87171; }
+  .ewin-agree {
+    margin-left: auto;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--c-muted);
+    text-transform: capitalize;
   }
 </style>

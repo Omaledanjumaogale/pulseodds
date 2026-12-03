@@ -15,7 +15,7 @@
 //   BLOB            R2 bucket binding (wrangler.toml: bucket_name = "pulseodds-blobs")
 //   R2_PROXY_TOKEN  shared secret, identical to the Convex deployment variable
 
-const ALLOWED_PREFIXES = ['evidence/', 'verdicts/'];
+const ALLOWED_PREFIXES = ['evidence/', 'verdicts/', 'ewin/'];
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
 
 /** @param {number} status @param {Record<string, unknown>} payload */

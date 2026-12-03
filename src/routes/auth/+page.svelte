@@ -282,7 +282,7 @@
         notify(
           daysLeft !== null
             ? `Welcome, ${user.fullName || 'Tester'}! Full Master Pass access is active on this device — ${daysLeft} day${daysLeft === 1 ? '' : 's'} left of your free trial.`
-            : 'Welcome, Tester! Your free trial is active. Full unrestricted access granted to all screeners and the AI Predictor.',
+            : 'Welcome, Tester! Your free trial is active. Full unrestricted access granted to the AI Predictor.',
           'success',
           'Tester Free Access Granted',
           8000
@@ -302,7 +302,7 @@
         await convexSignOut();
         setUnauthenticated();
         notify(
-          'Your 3-month free trial has ended. Subscribe to continue using the AI Predictor and screeners.',
+          'Your 3-month free trial has ended. Subscribe to continue using the AI Predictor.',
           'warning',
           'Trial Expired',
           9000
@@ -310,7 +310,7 @@
         void goto('/checkout');
       } else if (isSignUp) {
         notify(
-          'Account created successfully! Choose your monthly pass to unlock the screeners (₦5,000 Punter or ₦10,000 Master Pass).',
+          'Account created successfully! Choose your monthly pass to unlock the AI Predictor (₦5,000 Punter or ₦10,000 Master Pass).',
           'success',
           'Registration Complete!',
           5000
@@ -318,7 +318,7 @@
         void goto('/checkout');
       } else if (redirectTarget === 'checkout' || !isSubscribed) {
         notify(
-          'Welcome back! Complete your subscription payment (₦5,000 Punter or ₦10,000 Master Pass) to access all sports screeners.',
+          'Welcome back! Complete your subscription payment (₦5,000 Punter or ₦10,000 Master Pass) to access the AI Predictor.',
           'info',
           'Subscription Required'
         );
@@ -361,7 +361,7 @@
       <p class="subtitle">
         {isSignUp 
           ? 'Sign up to register your punter profile and proceed to subscription checkout (₦5,000 Punter or ₦10,000 Master Pass).' 
-          : 'Log in to access your saved screeners and subscription pass.'}
+          : 'Log in to access the AI Predictor and your subscription pass.'}
       </p>
     </div>
 

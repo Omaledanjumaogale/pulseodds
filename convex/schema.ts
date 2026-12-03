@@ -532,5 +532,91 @@ export default defineSchema({
   })
     .index('by_owner', ['owner'])
     .index('by_email', ['email'])
-    .index('by_owner_updated', ['owner', 'updatedAt'])
+    .index('by_owner_updated', ['owner', 'updatedAt']),
+
+  // ── E-WIN cross-app model layer ─────────────────────────────────────────────
+  // Peer forecasts arrive from CaveBettor and PuntersEdge (push, pull or R2).
+  // One row per (peer, sport, day, match) keeps every document tiny; the read
+  // path merges the peers back into a single signal per fixture.
+  ewinSignals: defineTable({
+    peer: v.string(),
+    source: v.string(),
+    sportId: PREDICTOR_SPORT_IDS,
+    dayKey: v.string(),
+    matchId: v.string(),
+    /** Normalised "home|away" key so a peer's own fixture id still matches. */
+    teamKey: v.string(),
+    homeTeam: v.string(),
+    awayTeam: v.string(),
+    league: v.string(),
+    startTime: v.number(),
+    forecast: v.any(),
+    modelVersion: v.optional(v.string()),
+    updatedAt: v.number(),
+    expiresAt: v.number()
+  })
+    .index('by_peer_match', ['peer', 'sportId', 'dayKey', 'matchId'])
+    .index('by_sport_day', ['sportId', 'dayKey'])
+    .index('by_team', ['sportId', 'dayKey', 'teamKey'])
+    .index('by_expires', ['expiresAt']),
+
+  // Health of each peer feed (one row per peer, never grows).
+  ewinPeerState: defineTable({
+    peer: v.string(),
+    status: v.string(),
+    lastSyncAt: v.number(),
+    lastSource: v.optional(v.string()),
+    lastCount: v.optional(v.number()),
+    lastError: v.optional(v.string()),
+    consecutiveFailures: v.optional(v.number()),
+    updatedAt: v.number()
+  }).index('by_peer', ['peer']),
+
+  // One labelled observation per settled selection per source. This is the
+  // training set the retrain loop reads; it is keyed so replays are idempotent.
+  ewinObservations: defineTable({
+    key: v.string(),
+    sportId: PREDICTOR_SPORT_IDS,
+    source: v.string(),
+    marketFamily: v.string(),
+    probability: v.number(),
+    outcome: v.number(),
+    dayKey: v.string(),
+    createdAt: v.number()
+  })
+    .index('by_key', ['key'])
+    .index('by_source', ['source', 'createdAt'])
+    .index('by_created', ['createdAt']),
+
+  // Promoted ensemble weights + measured reliability (single row, scope 'all').
+  ewinModelState: defineTable({
+    scope: v.string(),
+    version: v.string(),
+    weights: v.object({ pulseodds: v.number(), cavebettor: v.number(), puntersedge: v.number() }),
+    brier: v.number(),
+    logLoss: v.number(),
+    samples: v.number(),
+    challengerBrier: v.optional(v.number()),
+    drift: v.number(),
+    status: v.string(),
+    reliability: v.optional(v.any()),
+    scores: v.optional(v.any()),
+    note: v.string(),
+    updatedAt: v.number(),
+    promotedAt: v.number()
+  }).index('by_scope', ['scope']),
+
+  // Ring-buffered retrain history (capped by convex/ewinModel.ts).
+  ewinModelRuns: defineTable({
+    scope: v.string(),
+    status: v.string(),
+    samples: v.number(),
+    weights: v.any(),
+    brier: v.number(),
+    logLoss: v.number(),
+    scores: v.optional(v.any()),
+    note: v.string(),
+    startedAt: v.number(),
+    completedAt: v.number()
+  }).index('by_completed', ['completedAt'])
 });

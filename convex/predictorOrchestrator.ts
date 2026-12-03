@@ -654,3 +654,50 @@ export const runIncrementalRefreshInternal = internalAction({
   args: incrementalArgs,
   handler: async (ctx, args) => executeIncrementalRefresh(ctx, args)
 });
+
+// ── 7-day window filler ──────────────────────────────────────────────────────
+// The midnight cron refreshes TODAY and the 23:42 cron seeds TOMORROW. Days 2–6
+// stayed empty until they rotated in, which is why the predictor's date window
+// looked unpopulated. This pass schedules a seedOnly crawl (fixtures + reference
+// verdicts, no LLM spend) for every missing day in the window, staggered so a
+// cold deployment never fires 30 scrapers at once.
+const WINDOW_DAYS = 6;
+export const fillWindowInternal = internalMutation({
+  args: { sports: v.optional(v.array(v.string())), days: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    const sports = (args.sports?.length ? args.sports : [...SEED_SPORTS]) as string[];
+    const days = Math.min(WINDOW_DAYS, Math.max(0, args.days ?? WINDOW_DAYS));
+    let scheduled = 0;
+    for (const sportId of sports) {
+      for (let offset = 2; offset <= days; offset++) {
+        const dayKey = watDayKeyFor(offset);
+        await ctx.scheduler.runAfter(
+          (sports.indexOf(sportId) * 60 + offset * 8) * 1000,
+          internal.predictorOrchestrator.runRefreshInternal,
+          {
+            sportId: sportId as any,
+            dayKey,
+            seedOnly: true,
+            floor: FILTER_CONFIDENCE_FLOOR,
+            cap: dailyCap()
+          }
+        );
+        scheduled += 1;
+      }
+    }
+    return { scheduled, days, sports: sports.length };
+  }
+});
+
+/** Admin-gated trigger so ops can populate the whole window on demand. */
+export const fillWindow = mutation({
+  args: { days: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    const access = await requireAdmin(ctx);
+    const result: any = await ctx.runMutation(internal.predictorOrchestrator.fillWindowInternal, {
+      days: args.days ?? WINDOW_DAYS
+    });
+    await logAuditEvent(ctx, access.email, 'predictorOrchestrator.fillWindow', String(result.scheduled), {});
+    return result;
+  }
+});
