@@ -16,6 +16,7 @@
     dayKeyFor,
     dayBounds,
     fetchPredictorDay,
+    fetchLiveFixtures,
     fetchPredictorMatchesInRange,
     fetchPredictorDaysInRange,
     fetchPredictorVerdict,
@@ -54,6 +55,7 @@
   } from '$lib/predictorSelections';
   import { AGENT_DEFS } from '$lib/agentUi';
   import { teamKeyOf, type EwinSignal } from '$lib/ewinConsensus';
+  import { mergePredictorMatches, type LivePeerFeed } from '$lib/ewinFixtures';
   import type { EwinWeights } from '$lib/ewinModels';
   import type { Analysis, Pick } from '$lib/engine';
 
@@ -128,6 +130,17 @@
   // PulseOdds engine probability.
   let ewinSignals = $state<EwinSignal[]>([]);
   let ewinWeights = $state<EwinWeights | null>(null);
+  // Live fixtures from the E-WIN sisters (served by /ewin/fixtures). Merged into
+  // the Convex schedule so a cold day cache never leaves the page empty.
+  let liveFeed = $state<LivePeerFeed | null>(null);
+
+  const peerChips = $derived(
+    liveFeed?.peers?.length
+      ? liveFeed.peers
+      : [
+          { id: 'cavebettor' as const, online: false, count: 0 },
+          { id: 'puntersedge' as const, online: false, count: 0 }
+          ]);
 
   const ewinIndex = $derived.by(() => {
     const map = new Map<string, EwinSignal>();
@@ -200,8 +213,11 @@
   // so any filter over the 500ms budget is surfaced without state writes here.
   const searchActive = $derived(searchQuery.trim().length > 0);
 
+  // Scheduled cache first, then any live peer fixture it does not cover yet.
+  const schedule = $derived(mergePredictorMatches(matches, liveFeed?.fixtures ?? []));
+
   const filteredMatches = $derived.by(() => {
-    let list = matches;
+    let list = schedule;
     if (effectiveSport !== 'football') list = list.filter((m) => m.sportId !== 'football');
     list = filterByTimeBand(list, timeBand);
     if (searchActive) list = list.filter((m) => matchesQuery(m, searchQuery));
@@ -263,7 +279,7 @@
 
   const dayMatchCount = $derived.by(() => {
     const map: Record<string, number> = {};
-    for (const m of matches) map[m.dayKey || today] = (map[m.dayKey || today] ?? 0) + 1;
+    for (const m of schedule) map[m.dayKey || today] = (map[m.dayKey || today] ?? 0) + 1;
     return map;
   });
 
@@ -354,7 +370,7 @@
 
   function clearAll() {
     selectedIds = [];
-    const dks = new Set(matches.map((m) => m.dayKey || today));
+    const dks = new Set(schedule.map((m) => m.dayKey || today));
     for (const dk of dks) clearSelection(effectiveSport, dk);
     selectNotice = '';
   }
@@ -400,7 +416,7 @@
   function analyzeSelected() {
     const sid = effectiveSport;
     if (!sid) return;
-    const selected = matches.filter((m) => selectedIds.includes(m.matchId));
+    const selected = schedule.filter((m) => selectedIds.includes(m.matchId));
     if (selected.length === 0) return;
     results = selected.map((m) => {
       const res = analyzeMatch(m);
@@ -461,6 +477,18 @@
     unsubs = [];
   }
 
+  // Pull the live E-WIN feed for the active sport/window. Fail-open: the
+  // predictor keeps rendering whatever the Convex cache returned.
+  async function refreshLiveFeed(sid: PredictorSportId, from: string, to: string, epoch = sportEpoch) {
+    try {
+      const feed = await fetchLiveFixtures(sid, from, to);
+      if (epoch === sportEpoch) liveFeed = feed;
+    } catch (err) {
+      if (epoch === sportEpoch) liveFeed = null;
+      console.warn('[Predictor] E-WIN live feed unavailable:', (err as any)?.message || err);
+    }
+  }
+
   async function loadRange(sid: PredictorSportId, fromDayArg: string, toDayArg: string, epoch: number) {
     loading = true;
     error = '';
@@ -475,6 +503,9 @@
     matches = windowMatches;
     daysInRange = daysAll;
     run = r;
+    // Start the live feed alongside the cache read so the first paint has
+    // fixtures even when the backend has never cached this window.
+    void refreshLiveFeed(sid, fromDayArg, toDayArg, epoch);
     // Prune stored selections that no longer appear in the window (per day).
     const kept: string[] = [];
     for (const m of windowMatches) {
@@ -567,6 +598,7 @@ $effect(() => {
     results = [];
     selectNotice = '';
     ewinSignals = [];
+    liveFeed = null;
     disposeSubs();
     void loadRange(sid, fj, tj, epoch);
     subscribe(sid, fj, tj, epoch);
@@ -602,9 +634,14 @@ $effect(() => {
     const presenceTimer = setInterval(() => {
       void heartbeatPresence(effectiveSport);
     }, 60_000); // 60s heartbeat (window is 90s) — halves presence-row writes
+    // Refresh the live fixture feed every 5 minutes (edge-cached for 2 min).
+    const liveTimer = setInterval(() => {
+      void refreshLiveFeed(effectiveSport, fromDay, toDay);
+    }, 5 * 60_000);
     return () => {
       clearInterval(timer);
       clearInterval(presenceTimer);
+      clearInterval(liveTimer);
       disposeSubs();
       clearProgress();
     };
@@ -651,7 +688,7 @@ $effect(() => {
         <ArrowLeft size={20} stroke-width={2.5} />
       </button>
       <div class="title-block">
-        <span class="eyebrow">Eze Ugo &amp; the Agent Team</span>
+        <span class="eyebrow">PulseOdds · Eze Ugo &amp; the Agent Team</span>
         <h1>AI Predictor</h1>
         <div class="title-sport-ic" style={`color:${accent}`}>
           <PredictorSportIcon sport={effectiveSport} size={20} strokeWidth={2} />
@@ -670,6 +707,20 @@ $effect(() => {
     </header>
 
     <PredictorTeamSelect active={sportId} {accent} />
+
+    <div class="source-strip" aria-label="Live data sources">
+      <span class="ss-label">Live data</span>
+      {#each peerChips as peer (peer.id)}
+        <span class="ss-chip" class:online={peer.online} title={peer.online ? `${peer.id} feed online` : `${peer.id} feed unreachable`}>
+          <span class="ss-dot" aria-hidden="true"></span>
+          {peer.id === 'cavebettor' ? 'CaveBettor' : 'PuntersEdge'}
+          {#if peer.count > 0}<b>{peer.count}</b>{/if}
+        </span>
+      {/each}
+      {#if schedule.length > 0}
+        <span class="ss-total">{schedule.length} fixture{schedule.length === 1 ? '' : 's'}</span>
+      {/if}
+    </div>
 
     {#if loading}
       <div class="placeholder">
@@ -769,7 +820,8 @@ $effect(() => {
 
       <PredictorStatusBanner
         {day}
-        progress={phase === 'analyzing' ? agentProgress : isRunning ? refreshProgress : day?.status === 'ready' ? 100 : 0}
+        liveCount={schedule.length}
+        progress={phase === 'analyzing' ? agentProgress : isRunning ? refreshProgress : day?.status === 'ready' || schedule.length > 0 ? 100 : 0}
         stage={phase === 'analyzing' ? agentStage : ''}
         running={phase === 'analyzing' || isRunning}
         error={error || runError || gateMessage}
@@ -782,21 +834,22 @@ $effect(() => {
       {/if}
 
       {#if phase === 'select'}
+        {#if schedule.length > 0}
         <div class="selection-bar">
           <div class="sel-row">
             <span class="summary-chip">
               <Check size={14} stroke-width={2.6} />
               {selectedIds.length} of {PREDICTOR_MAX_SELECTIONS} selected
             </span>
-            {#if matches.length > 0}
+            {#if schedule.length > 0}
               <span class="summary-chip muted">
-                {matches.length} scheduled matches
+                {schedule.length} scheduled matches
               </span>
             {/if}
             <span class="sel-actions">
-              {#if matches.length > 0}
+              {#if schedule.length > 0}
                 <button class="link-btn" type="button" onclick={selectAll}>
-                  Select {Math.min(PREDICTOR_MAX_SELECTIONS, matches.length)}
+                  Select {Math.min(PREDICTOR_MAX_SELECTIONS, schedule.length)}
                 </button>
               {/if}
               <button class="link-btn" type="button" onclick={clearAll} disabled={selectedIds.length === 0}>Clear</button>
@@ -812,6 +865,7 @@ $effect(() => {
             Analyse selected {selectedIds.length > 0 ? `(${selectedIds.length})` : ''}
           </button>
         </div>
+        {/if}
 
         {#if searchActive}
           <section class="day-group search-group">
@@ -1013,15 +1067,17 @@ $effect(() => {
       {/if}
     {/if}
 
-    <DailyPnlSummary matches={matches} />
+    <DailyPnlSummary matches={schedule} />
 
-    <AccuracyMonitorPanel matches={matches} />
+    <AccuracyMonitorPanel matches={schedule} />
 
 <footer class="predictor-foot">
       <p>
-        Data refreshed 3× daily at 1:00 AM WAT, 7:00 AM WAT & 1:00 PM WAT from betwatch.fr and cross-reference odds, betting and prediction registries.
-        Select any scheduled match to run the agent team, which surfaces only selections that clear the
-        {DEFAULT_CONFIDENCE_FLOOR}% Real Win Chance floor. All match times shown in West Africa Time (WAT). Always gamble responsibly.
+        Fixtures stream live from the E-WIN sisters — CaveBettor and PuntersEdge — and are merged with the
+        PulseOdds day cache, which refreshes 3× daily at 1:00 AM, 7:00 AM and 1:00 PM WAT. Peer-model prices are
+        derived from model probabilities (fair odds), not bookmaker quotes. Select any match to run the agent team,
+        which surfaces only selections clearing the {DEFAULT_CONFIDENCE_FLOOR}% Real Win Chance floor. All times in West
+        Africa Time (WAT). Always gamble responsibly.
       </p>
 </footer>
   </div>
@@ -1029,8 +1085,72 @@ $effect(() => {
 </div>
 
 <style>
-  .predictor-root { min-height: 100vh; background: var(--c-surface, #0b1120); }
+  .predictor-root {
+    min-height: 100vh;
+    /* Brand wash: the active sport's accent bleeds in from the top edge so the
+       predictor reads as part of the PulseOdds identity rather than a plain list. */
+    background:
+      radial-gradient(120% 55% at 50% -12%, color-mix(in srgb, var(--accent) 13%, transparent), transparent 62%),
+      var(--c-surface, #0b1120);
+  }
   .predictor-inner { max-width: 680px; margin: 0 auto; padding: 14px 16px 40px; }
+
+  /* ── Live data source strip ── */
+  .source-strip {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 2px 0 12px;
+  }
+  .ss-label {
+    font-size: 9.5px;
+    font-weight: 900;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--c-muted, #94a3b8);
+    margin-right: 2px;
+  }
+  .ss-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 800;
+    color: var(--c-muted, #94a3b8);
+    border: 1px solid var(--c-border);
+    background: var(--c-glass-sm);
+  }
+  .ss-chip b {
+    font-family: var(--font-mono, 'JetBrains Mono', monospace);
+    font-size: 10px;
+    color: var(--c-text);
+  }
+  .ss-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--c-border-2, #334155);
+  }
+  .ss-chip.online {
+    color: #34d399;
+    border-color: color-mix(in srgb, #34d399 35%, transparent);
+    background: color-mix(in srgb, #34d399 9%, transparent);
+  }
+  .ss-chip.online .ss-dot {
+    background: #34d399;
+    box-shadow: 0 0 6px color-mix(in srgb, #34d399 70%, transparent);
+    animation: presence-pulse 2.4s ease-in-out infinite;
+  }
+  .ss-total {
+    margin-left: auto;
+    font-size: 10.5px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    color: var(--accent);
+  }
 
   /* Paywall */
   .paywall {

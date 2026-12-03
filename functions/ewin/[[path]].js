@@ -10,6 +10,7 @@
 //   GET  /ewin/manifest            public descriptor (apps, deep links, model)
 //   GET  /ewin/health              public health (peer config, snapshot age)
 //   GET  /ewin/live                public live snapshot (publisher-curated)
+//   GET  /ewin/fixtures            live peer fixtures (CaveBettor + PuntersEdge)
 //   GET  /ewin/signals/<sport>/<day>  INTERNAL peer signals (Bearer token)
 //   POST /ewin/publish             publish a live snapshot (Bearer token)
 //
@@ -29,6 +30,12 @@ const CORS = {
 
 const PUBLISHED_KEY = 'ewin/live/latest.json';
 const MAX_BODY_BYTES = 900 * 1024;
+// Live fixture feeds. `/ewin/fixtures` re-serves these from the edge so the AI
+// Predictor can populate its schedule even when the Convex day cache is empty.
+const FIXTURE_FEEDS = {
+  cavebettor: 'https://cavebettor.ewinproject.org/api/fixtures?limit=300',
+  puntersedge: 'https://puntersedge.ewinproject.org/api/preview'
+};
 const PEERS = [
   { id: 'cavebettor', name: 'CaveBettor', url: 'https://cavebettor.ewinproject.org', feed: 'https://cavebettor.ewinproject.org/api/fixtures', capability: 'model-led forecasts + odds intelligence' },
   { id: 'puntersedge', name: 'PuntersEdge', url: 'https://puntersedge.ewinproject.org', feed: 'https://puntersedge.ewinproject.org/api/preview', capability: 'walk-forward calibrated pricing + value board' }
@@ -62,6 +69,55 @@ function bearer(request) {
   return header.replace(/^Bearer\s+/i, '').trim();
 }
 
+/**
+ * Strip CaveBettor's row to the fields the fixture contract consumes. The raw
+ * feed is ~440 KB for 200 fixtures (lineups, venues, period splits, h2h); the
+ * predictor only needs identity, kickoff, state and model probabilities, so the
+ * edge response stays light on mobile data.
+ * @param {any} payload
+ */
+function slimCaveBettor(payload) {
+  const rows = Array.isArray(payload && payload.fixtures) ? payload.fixtures : [];
+  const bets = (/** @type {any} */ group) =>
+    (Array.isArray(group) ? group : [])
+      .slice(0, 8)
+      .map((bet) => ({ selection: bet && bet.selection, modelProbability: bet && (bet.modelProbability ?? bet.modelProb) }));
+  return {
+    count: rows.length,
+    fixtures: rows.map((row) => {
+      const fx = (row && row.fixture) || {};
+      return {
+        fixture: { id: fx.id, sport: fx.sport, kickoff: fx.kickoff, status: fx.status, score: fx.score },
+        league: { name: row && row.league && row.league.name },
+        home: { name: row && row.home && row.home.name },
+        away: { name: row && row.away && row.away.name },
+        probabilities: row && row.probabilities,
+        confidence: row && row.confidence,
+        valueBets: bets(row && row.valueBets),
+        recommended: bets(row && row.recommended ? [row.recommended] : [])[0]
+      };
+    })
+  };
+}
+
+/**
+ * Read a peer response, transparently un-gzipping PuntersEdge's feed (it is
+ * served as `application/gzip` with no content-encoding, so fetch does not
+ * decode it for us).
+ * @param {Response} response
+ */
+async function readPeerJson(response) {
+  const type = (response.headers.get('content-type') || '').toLowerCase();
+  if (type.includes('gzip')) {
+    if (typeof DecompressionStream !== 'function') throw new Error('gzip feed unsupported in this runtime');
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+    return JSON.parse(await new Response(stream).text());
+  }
+  const text = await response.text();
+  return JSON.parse(text);
+}
+
 /** @param {any} params */
 function pathParts(params) {
   const raw = Array.isArray(params?.path) ? params.path.join('/') : String(params?.path ?? '');
@@ -82,6 +138,7 @@ function manifest() {
       manifest: `${SITE}/ewin/manifest`,
       health: `${SITE}/ewin/health`,
       live: `${SITE}/ewin/live`,
+      fixtures: `${SITE}/ewin/fixtures`,
       signals: `${SITE}/ewin/signals/{sport}/{day}`,
       push: 'https://gallant-minnow-735.eu-west-1.convex.site/ewin/signals',
       predictor: `${SITE}/predictor`
@@ -136,6 +193,31 @@ export async function onRequest({ request, env, params }) {
         },
         30
       );
+    }
+
+    if (route === 'fixtures') {
+      const fetchedAt = Date.now();
+      const out = { ok: true, fetchedAt, cavebettor: null, puntersedge: null, errors: {} };
+      await Promise.all(
+        Object.entries(FIXTURE_FEEDS).map(async ([peer, url]) => {
+          try {
+            const res = await fetch(url, {
+              headers: { Accept: 'application/json' },
+              signal: AbortSignal.timeout(9000)
+            });
+            if (!res.ok) {
+              out.errors[peer] = `http ${res.status}`;
+              return;
+            }
+            const body = await readPeerJson(res);
+            out[peer] = peer === 'cavebettor' ? slimCaveBettor(body) : body;
+          } catch (error) {
+            out.errors[peer] = String((error && error.message) || error).slice(0, 120);
+          }
+        })
+      );
+      const ok = Boolean(out.cavebettor || out.puntersedge);
+      return json(ok ? 200 : 502, out, ok ? 120 : 0);
     }
 
     if (route === 'live') {
@@ -193,7 +275,7 @@ export async function onRequest({ request, env, params }) {
       return json(200, { ok: true, bytes: payload.length });
     }
 
-    return json(404, { ok: false, error: 'Unknown E-WIN route.', routes: ['manifest', 'health', 'live', 'signals', 'publish'] });
+    return json(404, { ok: false, error: 'Unknown E-WIN route.', routes: ['manifest', 'health', 'live', 'fixtures', 'signals', 'publish'] });
   } catch (error) {
     return json(500, { ok: false, error: String((error && error.message) || error).slice(0, 200) });
   }

@@ -91,6 +91,8 @@ export interface PredictorMatch {
   periodScores?:Record<string,{home:number;away:number}>;
   status?: 'upcoming' | 'inplay' | 'finished';
   createdAt: number;
+  /** Present on rows the E-WIN peer bridge contributed instead of the scraper. */
+  dataQuality?: 'peer-model' | string;
 }
 
 export type GreatMindsModelId =

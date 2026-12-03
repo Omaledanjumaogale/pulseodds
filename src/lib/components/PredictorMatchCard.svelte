@@ -201,7 +201,11 @@
       {#if !score}
         <span class="chip time"><Clock3 size={12} stroke-width={2.2} /> <span class="wat-date">{kickoff}</span></span>
       {/if}
-      <span class="chip source">{match.source}</span>
+      <span class="chip source" title={match.dataQuality === 'peer-model' ? 'Fixture and probabilities supplied by the E-WIN peer bridge' : 'PulseOdds fixture cache'}>
+        {match.dataQuality === 'peer-model'
+          ? `${match.source === 'cavebettor' ? 'CaveBettor' : match.source === 'puntersedge' ? 'PuntersEdge' : match.source} model`
+          : match.source}
+      </span>
       
       <button
         class="analyze-match-btn"

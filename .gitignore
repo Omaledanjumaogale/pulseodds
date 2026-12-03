@@ -121,3 +121,6 @@ _counts/
 backups/
 .dev.vars
 .freebuff/
+
+# Wrangler local dev cache
+.wrangler/

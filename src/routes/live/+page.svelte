@@ -11,6 +11,8 @@
   import { onMount } from 'svelte';
   import { ArrowLeft, Radio, Activity, ShieldCheck, ExternalLink, RefreshCw } from '@lucide/svelte';
   import { goto } from '$app/navigation';
+  import { liveFixturesFromPayloads } from '$lib/ewinFixtures';
+  import { todayKey, dayKeyFor } from '$lib/predictorClient';
 
   interface Manifest {
     appId: string;
@@ -38,6 +40,9 @@
   let manifest = $state<Manifest | null>(null);
   let health = $state<{ peers: PeerHealth[]; snapshotAgeMs: number | null } | null>(null);
   let snapshot = $state<LiveSnapshot | null>(null);
+  // Live peer fixtures from `/ewin/fixtures` — the same feed the predictor reads.
+  // Used when no publisher snapshot exists yet (R2 unbound or nothing published).
+  let liveFeed = $state<{ homeTeam: string; awayTeam: string; league?: string; startTime?: number }[]>([]);
   let loading = $state(true);
   let error = $state('');
 
@@ -45,14 +50,23 @@
     loading = true;
     error = '';
     try {
-      const [m, h, l] = await Promise.all([
+      const [m, h, l, f] = await Promise.all([
         fetch('/ewin/manifest', { headers: { Accept: 'application/json' } }).then((r) => (r.ok ? r.json() : null)),
         fetch('/ewin/health', { headers: { Accept: 'application/json' } }).then((r) => (r.ok ? r.json() : null)),
-        fetch('/ewin/live', { headers: { Accept: 'application/json' } }).then((r) => (r.ok ? r.json() : null))
+        fetch('/ewin/live', { headers: { Accept: 'application/json' } }).then((r) => (r.ok ? r.json() : null)),
+        fetch('/ewin/fixtures', { headers: { Accept: 'application/json' } }).then((r) => (r.ok ? r.json() : null))
       ]);
       manifest = m;
       health = h;
       snapshot = l;
+      if (f) {
+        liveFeed = liveFixturesFromPayloads(f, { fromDay: todayKey(), toDay: dayKeyFor(6) }).fixtures.map((row) => ({
+          homeTeam: row.homeTeam,
+          awayTeam: row.awayTeam,
+          league: row.league,
+          startTime: row.startTime
+        }));
+      }
     } catch (e: any) {
       error = String(e?.message || e);
     } finally {
@@ -70,6 +84,9 @@
   }
 
   const weights = $derived(Object.entries(snapshot?.model?.weights ?? {}));
+  // A publisher snapshot is authoritative; otherwise show the live peer feed.
+  const fixtures = $derived(snapshot?.fixtures?.length ? snapshot.fixtures : liveFeed);
+  const fixturesAreLive = $derived(!snapshot?.fixtures?.length && liveFeed.length > 0);
 </script>
 
 <div class="live-root">
@@ -154,12 +171,12 @@
       <section class="bridge-card">
         <div class="bridge-head">
           <Activity size={16} />
-          <strong>Published fixtures</strong>
-          <span class="pill">{snapshot?.fixtures?.length ?? 0}</span>
+          <strong>{fixturesAreLive ? 'Live peer fixtures' : 'Published fixtures'}</strong>
+          <span class="pill">{fixtures.length}</span>
         </div>
-        {#if snapshot?.fixtures?.length}
+        {#if fixtures.length}
           <ul class="fixture-list">
-            {#each snapshot.fixtures.slice(0, 30) as fx, i (i)}
+            {#each fixtures.slice(0, 30) as fx, i (i)}
               <li class="fixture-row">
                 <span class="fixture-league">{fx.league ?? 'Fixture'}</span>
                 <span class="fixture-teams">{fx.homeTeam} <em>vs</em> {fx.awayTeam}</span>
@@ -169,8 +186,8 @@
           </ul>
         {:else}
           <p class="bridge-copy">
-            No live snapshot has been published yet. The predictor's 30-minute sync will publish one
-            once the Convex backend and the `EWIN_PEER_TOKEN` secret are live.
+            No fixtures in the current window. CaveBettor and PuntersEdge are polled every few minutes —
+            this list fills as soon as their feeds return fixtures.
           </p>
         {/if}
       </section>

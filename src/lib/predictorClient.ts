@@ -6,6 +6,7 @@ import { api, queryConvex, callConvex, actionConvex, getSessionId } from './conv
 import { watTodayKey, watDayKeyFor } from './watTime';
 import { analyzeScope, filterHighConfidence, type Analysis, type ScopeState, type SportId } from './engine';
 import { DEFAULT_CONFIDENCE_FLOOR, type PredictorDay, type PredictorMatch, type PredictorRun, type PredictorSportId } from './predictorTypes';
+import { liveFixturesFromPayloads, type LivePeerFeed } from './ewinFixtures';
 
 export function todayKey(): string {
   return watTodayKey();
@@ -39,6 +40,26 @@ export async function fetchPredictorMatchesInRange(
   toDay: string
 ): Promise<PredictorMatch[]> {
   return queryConvex<PredictorMatch[]>(api.predictor.listMatchesInRange, { sportId, fromDay, toDay });
+}
+
+/**
+ * Live fixture feed served by the site's own Pages Function (`/ewin/fixtures`),
+ * which edge-caches the CaveBettor and PuntersEdge payloads. Used to fill the
+ * schedule immediately instead of waiting for the next Convex cache cycle.
+ * Rejects on network/HTTP failure so the caller can fall back silently.
+ */
+export async function fetchLiveFixtures(
+  sportId: PredictorSportId,
+  fromDay: string,
+  toDay: string
+): Promise<LivePeerFeed> {
+  const res = await fetch('/ewin/fixtures', {
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(12_000)
+  });
+  if (!res.ok) throw new Error(`live feed http ${res.status}`);
+  const payload = await res.json();
+  return liveFixturesFromPayloads(payload, { sportId, fromDay, toDay });
 }
 
 export async function fetchPredictorDaysInRange(

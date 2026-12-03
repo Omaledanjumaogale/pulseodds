@@ -8,13 +8,16 @@
     progress = 0,
     stage = '',
     running = false,
-    error = ''
+    error = '',
+    liveCount = 0
   }: {
     day?: PredictorDay | null;
     progress?: number;
     stage?: string;
     running?: boolean;
     error?: string;
+    /** Fixtures currently on screen (cache + live peer feed). */
+    liveCount?: number;
   } = $props();
 
   // Active agent label derived from cumulative progress so the meter reads as a
@@ -31,13 +34,17 @@
 
   const pct = $derived(Math.max(0, Math.min(100, Math.round(progress))));
 
+  // The schedule is now fed from two places: the Convex day cache and the live
+  // E-WIN peer feed. Report whichever is actually supplying fixtures instead of
+  // claiming an empty cache while the page is showing matches.
   const statusLabel = $derived(
     error ? 'Refresh failed — using cached day where available'
     : running ? `${stage || 'Agents at work'}…`
     : day?.status === 'ready' ? 'Day cache ready'
     : day?.status === 'refreshing' ? 'Agents refreshing the day cache'
+    : liveCount > 0 ? `${liveCount} fixture${liveCount === 1 ? '' : 's'} live from the E-WIN feed`
     : day?.status === 'partial' ? 'Partial cache — few matches cleared the floor'
-    : 'No cache yet — start a refresh to wake the agents'
+    : 'Waiting for the next fixture cycle'
   );
 </script>
 
@@ -45,7 +52,7 @@
   <div class="banner-top">
     <span class="brand">
       <Bot size={17} stroke-width={2.2} />
-      Eze Ugo &amp; Team
+      PulseOdds · Eze Ugo &amp; Team
     </span>
     <span class="status-text">{statusLabel}</span>
   </div>
@@ -71,6 +78,11 @@
     <div class="agent-chip ok">
       <CheckCircle2 size={14} stroke-width={2.4} />
       <span>Handover complete — matches are ready below.</span>
+    </div>
+  {:else if liveCount === 0}
+    <div class="agent-chip">
+      <Loader2 size={14} stroke-width={2.4} class="spin" />
+      <span>Pulling fixtures from CaveBettor and PuntersEdge — the schedule fills as soon as the next poll lands.</span>
     </div>
   {/if}
 </div>

@@ -118,6 +118,10 @@ export function translateCaveBettorPayload(payload: unknown): { fixtures: unknow
       awayTeam,
       league: String(row?.league?.name ?? row?.leagueName ?? '').trim(),
       startTime: msOf(fx.kickoff ?? fx.startTime ?? row?.kickoff),
+      // Carry the live state through so a peer fixture can render as in-play or
+      // finished (with its scoreline) instead of always reading as upcoming.
+      status: fx.status ?? row?.status,
+      score: fx.score ?? row?.score,
       probabilities: {
         homeWin: probability(probs.home ?? probs.homeWin),
         draw: probability(probs.draw),
