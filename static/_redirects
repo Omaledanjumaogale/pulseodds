@@ -4,6 +4,8 @@
 /checkout /200 200
 /admin /200 200
 /betslip /200 200
+/live /200 200
+/live/* /200 200
 /football /200 200
 /basketball /200 200
 /tennis /200 200
