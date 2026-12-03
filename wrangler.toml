@@ -11,14 +11,24 @@ PUBLIC_CONVEX_URL = "https://gallant-minnow-735.eu-west-1.convex.cloud"
 [ai]
 binding = "AI"
 
-# ── R2: the heavy-data plane ─────────────────────────────────────────────────
+# ── R2: the heavy-data plane (OPT-IN) ────────────────────────────────────────
 # Convex keeps only small control-plane rows; archived prediction evidence
-# (report + odds JSON) lives here. The Pages Function in functions/blob/ is the
-# only holder of this binding and enforces the R2_PROXY_TOKEN secret.
+# (report + odds JSON) lives in R2. The Pages Function in functions/blob/ is the
+# only holder of the binding and enforces the R2_PROXY_TOKEN secret.
 #
-# Create the bucket once:  npx wrangler r2 bucket create pulseodds-blobs
-# Then attach it in the Pages project (Settings → Functions → R2 bindings) if
-# this config is not picked up automatically.
-[[r2_buckets]]
-binding = "BLOB"
-bucket_name = "pulseodds-blobs"
+# IMPORTANT: a binding to a bucket that does not exist makes Cloudflare reject
+# the ENTIRE Pages deployment ("Failed to publish your Function ... R2 bucket
+# not found"), even though the build itself succeeded. The binding is therefore
+# intentionally commented out. Enable it only after the bucket exists:
+#
+#   1. npx wrangler r2 bucket create pulseodds-blobs
+#   2. uncomment the block below
+#   3. redeploy
+#
+# Until then both Functions fail open: /blob/* returns 503, /ewin/live reports
+# "R2 binding BLOB is not configured", archives stay in Convex, and Convex's
+# blobStore reports "not configured" instead of losing data.
+#
+# [[r2_buckets]]
+# binding = "BLOB"
+# bucket_name = "pulseodds-blobs"

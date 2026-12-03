@@ -102,6 +102,8 @@ const SPORT_ALIASES: Record<string, string> = {
   soccer: 'football',
   tennis: 'tennis',
   hockey: 'hockey',
+  icehockey: 'hockey',
+  'ice hockey': 'hockey',
   nhl: 'hockey',
   baseball: 'baseball',
   mlb: 'baseball'
@@ -334,7 +336,24 @@ export const sweepExpired = internalMutation({
       .withIndex('by_expires', (q) => q.lt('expiresAt', now))
       .take(200);
     for (const row of expired) await ctx.db.delete(row._id);
-    return { removed: expired.length };
+
+    // Peer-only fixtures never enter the PulseOdds settlement path, so nothing
+    // else would ever retire them. Keep two days of history for the schedule
+    // and drop the rest before the table grows without bound.
+    const fixtureCutoff = now - 48 * 60 * 60 * 1000;
+    let fixturesRemoved = 0;
+    for (const sportId of PEER_SPORT_IDS) {
+      const stale = await ctx.db
+        .query('predictorMatches')
+        .withIndex('by_sport_startTime', (q) => q.eq('sportId', sportId).lt('startTime', fixtureCutoff))
+        .take(120);
+      for (const row of stale) {
+        if (row.dataQuality !== 'peer-model') continue;
+        await ctx.db.delete(row._id);
+        fixturesRemoved += 1;
+      }
+    }
+    return { removed: expired.length, fixturesRemoved };
   }
 });
 
@@ -644,7 +663,9 @@ export const listSignals = query({
 
     const merged = new Map<string, any>();
     for (const row of rows) {
-      const key = row.matchId || row.teamKey;
+      // The same fixture can arrive with different peer match ids. Team identity
+      // is the stable key, so two peers voting on one match always merge.
+      const key = row.teamKey || row.matchId;
       const current = merged.get(key) ?? {
         sportId: row.sportId,
         dayKey: row.dayKey,
@@ -674,7 +695,7 @@ export const listSignalsRange = query({
       .take(1200);
     const merged = new Map<string, any>();
     for (const row of rows) {
-      const key = row.matchId || row.teamKey;
+      const key = row.teamKey || row.matchId;
       const current = merged.get(key) ?? {
         sportId: row.sportId,
         dayKey: row.dayKey,

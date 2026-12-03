@@ -123,7 +123,9 @@ export function translateCaveBettorPayload(payload: unknown): { fixtures: unknow
         draw: probability(probs.draw),
         awayWin: probability(probs.away ?? probs.awayWin)
       },
-      confidence: probability(num(row?.confidence) !== undefined ? (num(row.confidence) as number) / 100 : undefined),
+      // CaveBettor publishes confidence as 0–100 today but has also emitted a
+      // 0–1 fraction; `probability` normalises both, so never pre-divide here.
+      confidence: probability(row?.confidence),
       modelVersion: 'cavebettor-ensemble',
       markets: selections.length ? [{ selections }] : undefined
     };

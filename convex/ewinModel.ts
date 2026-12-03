@@ -5,13 +5,19 @@
 // `learnWeights` recomputes the blend from measured Brier / log-loss scores.
 //
 // Pipeline (cron `ewin-model-retrain`, daily):
-//   1. page settled `predictionEvidence` rows (bounded, cursor-based),
-//   2. grade every published pick against the final score,
-//   3. derive the equivalent peer probability for that same selection,
+//   1. page settled `predictionEvidence` rows (bounded, cursor-based, since the
+//      last watermark with a 3-day overlap),
+//   2. grade only INDEPENDENTLY PRICED picks against the final score,
+//   3. read the peer probabilities frozen on the evidence row at publish time,
 //   4. upsert one observation per (match, selection, source),
 //   5. recompute weights with a 30% learning rate, min 40 samples per source,
 //   6. promote only if the walk-forward Brier improves; otherwise hold and
 //      raise `drift` so the admin console can see the guardrail fire.
+//
+// No circular evidence: a pick whose odds were DERIVED from the peer models
+// (`priceVerified: false` / `dataQuality: 'peer-model'`) never trains the
+// ensemble that produced it, and peer votes are never re-read from the live
+// signal table after kickoff (that would leak the result).
 //
 // The loop is idempotent: observations are keyed, so replaying a page never
 // double-counts a fixture.
@@ -20,7 +26,6 @@ import { v } from 'convex/values';
 import { action, internalAction, internalMutation, internalQuery, query } from './_generated/server';
 import { internal } from './_generated/api';
 import { requireAdmin, requireAdminInAction, requireMasterPass } from './access';
-import { PREDICTOR_SPORT_IDS } from './schema';
 import { gradeSelection } from '../src/lib/predictorTypes';
 import {
   DEFAULT_WEIGHTS,
@@ -87,16 +92,28 @@ function peerProbabilityFor(
 // ── Phase 1: page settled evidence ───────────────────────────────────────────
 
 export const pageSettledEvidence = internalQuery({
-  args: { cursor: v.optional(v.union(v.string(), v.null())), limit: v.optional(v.number()) },
+  args: {
+    cursor: v.optional(v.union(v.string(), v.null())),
+    limit: v.optional(v.number()),
+    since: v.optional(v.number())
+  },
   handler: async (ctx, args) => {
-    const page = await ctx.db
-      .query('predictionEvidence')
-      .withIndex('by_captured')
+    const evidenceQuery = args.since
+      ? ctx.db.query('predictionEvidence').withIndex('by_captured', (q) => q.gte('capturedAt', args.since as number))
+      : ctx.db.query('predictionEvidence').withIndex('by_captured');
+    const page = await evidenceQuery
       .order('asc')
       .paginate({ cursor: args.cursor ?? null, numItems: Math.min(PAGE_SIZE, args.limit ?? PAGE_SIZE) });
     return {
       rows: page.page
-        .filter((row) => Boolean(row.finalScore) && Array.isArray(row.publishedPicks) && row.publishedPicks.length > 0)
+        .filter((row) =>
+          Boolean(row.finalScore) &&
+          Array.isArray(row.publishedPicks) &&
+          row.publishedPicks.length > 0 &&
+          // A fixture whose prices were derived from a peer model is not
+          // independent evidence for that same model family.
+          row.dataQuality !== 'peer-model'
+        )
         .map((row) => ({
           matchId: row.matchId,
           dayKey: row.dayKey,
@@ -104,31 +121,34 @@ export const pageSettledEvidence = internalQuery({
           homeTeam: row.homeTeam ?? '',
           awayTeam: row.awayTeam ?? '',
           finalScore: row.finalScore ?? '',
-          picks: (row.publishedPicks ?? []).slice(0, 8).map((p) => ({
-            marketId: p.marketId,
-            marketTitle: p.marketTitle,
-            label: p.label,
-            probability: p.probability
-          }))
-        })),
+          ewinPeers: (row.ewinPeers ?? null) as Record<string, any> | null,
+          picks: (row.publishedPicks ?? [])
+            // Only independently verified prices can score the models that
+            // generated the selection.
+            .filter((p) => p.priceVerified !== false)
+            .slice(0, 8)
+            .map((p) => ({
+              marketId: p.marketId,
+              marketTitle: p.marketTitle,
+              label: p.label,
+              probability: p.probability
+            }))
+        }))
+        .filter((row) => row.picks.length > 0),
       cursor: page.continueCursor,
       isDone: page.isDone
     };
   }
 });
 
-export const signalForMatch = internalQuery({
-  args: { sportId: PREDICTOR_SPORT_IDS, dayKey: v.string(), matchId: v.string() },
-  handler: async (ctx, args) => {
-    const rows = await ctx.db
-      .query('ewinSignals')
-      .withIndex('by_sport_day', (q) => q.eq('sportId', args.sportId).eq('dayKey', args.dayKey))
-      .take(40);
-    const peers: Record<string, any> = {};
-    for (const row of rows) {
-      if (row.matchId === args.matchId || !args.matchId) peers[row.peer] = row.forecast;
-    }
-    return { peers };
+/** Highest `capturedAt` already graded, minus a 3-day settlement overlap. */
+export const retrainWatermark = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const state = await ctx.db.query('ewinModelState').withIndex('by_scope', (q) => q.eq('scope', 'all')).unique();
+    const mark = state?.processedThrough;
+    if (typeof mark !== 'number' || !Number.isFinite(mark)) return null;
+    return Math.max(0, mark - 3 * 24 * 60 * 60 * 1000);
   }
 });
 
@@ -161,21 +181,26 @@ export const recordObservations = internalMutation({
 // ── Phase 2: chain the pages then recompute ──────────────────────────────────
 
 export const runRetrain = internalAction({
-  args: { cursor: v.optional(v.union(v.string(), v.null())), pages: v.optional(v.number()) },
+  args: {
+    cursor: v.optional(v.union(v.string(), v.null())),
+    pages: v.optional(v.number()),
+    since: v.optional(v.union(v.number(), v.null()))
+  },
   handler: async (ctx, args): Promise<any> => {
     const pages = args.pages ?? 0;
+    const startedAt = Date.now();
+    // First page of a run: resume from the stored watermark so the daily pass
+    // grades only new settlements instead of re-reading the full archive.
+    const since = args.since ?? (pages === 0 ? await ctx.runQuery(internal.ewinModel.retrainWatermark, {}) : null);
     const page = await ctx.runQuery(internal.ewinModel.pageSettledEvidence, {
       cursor: args.cursor ?? null,
-      limit: PAGE_SIZE
+      limit: PAGE_SIZE,
+      ...(typeof since === 'number' ? { since } : {})
     });
 
     const observations: any[] = [];
     for (const row of page.rows) {
-      const signal = await ctx.runQuery(internal.ewinModel.signalForMatch, {
-        sportId: row.sportId,
-        dayKey: row.dayKey,
-        matchId: row.matchId
-      });
+      const signal = row.ewinPeers ? { peers: row.ewinPeers } : null;
       for (const pick of row.picks) {
         const grade = gradeSelection(pick.label, pick.marketTitle || pick.marketId, row.finalScore, {
           sportId: row.sportId,
@@ -226,12 +251,13 @@ export const runRetrain = internalAction({
     if (!page.isDone && pages < 400) {
       await ctx.scheduler.runAfter(1_500, internal.ewinModel.runRetrain, {
         cursor: page.cursor,
-        pages: pages + 1
+        pages: pages + 1,
+        ...(typeof since === 'number' ? { since } : {})
       });
       return { status: 'continuing', pages: pages + 1, observations: observations.length };
     }
 
-    const result: any = await ctx.runMutation(internal.ewinModel.recomputeWeights, {});
+    const result: any = await ctx.runMutation(internal.ewinModel.recomputeWeights, { through: startedAt });
     await ctx.runMutation(internal.cronHealth.stampCron, {
       job: 'ewinModel',
       ok: result.samples > 0,
@@ -259,8 +285,8 @@ export const pruneObservations = internalMutation({
 });
 
 export const recomputeWeights = internalMutation({
-  args: {},
-  handler: async (ctx) => {
+  args: { through: v.optional(v.number()) },
+  handler: async (ctx, args) => {
     await ctx.db
       .query('ewinObservations')
       .withIndex('by_created', (q) => q.lt('createdAt', Date.now() - OBSERVATION_RETENTION_MS))
@@ -283,7 +309,9 @@ export const recomputeWeights = internalMutation({
     const bestBrier = scores.length ? scores[0].brier : state?.brier ?? 1;
     const promoted = learn.changed && !shouldRollback(state?.brier ?? bestBrier, bestBrier);
     const nextWeights = promoted ? learn.weights : current;
-    const meanLogLoss = scores.length ? scores.reduce((a, s) => a + s.logLoss, 0) / EWIN_SOURCES.length : state?.logLoss ?? 1;
+    // Mean over measured sources only; dividing by the full source list would
+    // understate loss whenever one peer has no observations yet.
+    const meanLogLoss = scores.length ? scores.reduce((a, s) => a + s.logLoss, 0) / scores.length : state?.logLoss ?? 1;
     const reliability = reliabilityBuckets(
       evaluation.filter((r) => r.source === 'pulseodds').map((r) => ({ probability: r.probability, outcome: r.outcome }))
     );
@@ -303,7 +331,8 @@ export const recomputeWeights = internalMutation({
       scores,
       note: learn.note,
       updatedAt: now,
-      promotedAt: promoted ? now : state?.promotedAt ?? now
+      promotedAt: promoted ? now : state?.promotedAt ?? now,
+      processedThrough: args.through ?? now
     };
 
     if (state) await ctx.db.patch(state._id, payload);

@@ -1055,12 +1055,29 @@ export const insertVerdicts = internalMutation({
           const scope = match.scopes as ScopeState;
           let publishedPicks: ReturnType<typeof analyzeScope>['picks'] = [];
           try { publishedPicks = analyzeScope(args.sportId,scope).picks.filter(p=>Number.isFinite(p.probability)&&Number.isFinite(p.odds)).map(p=>({...p,priceVerified:(scope as any)?._meta?.oddsIsReal!==false && (scope.markets?.[p.marketId] as any)?.derived!==true})); } catch { /* Invalid source data remains visibly unscored. */ }
+          // Freeze the peer forecasts that voted on this pick. The retrain
+          // loop must learn from what was knowable at publish time; reading
+          // today's signal table would leak post-kickoff information.
+          const peerRows = await ctx.db
+            .query('ewinSignals')
+            .withIndex('by_sport_day', q => q.eq('sportId', args.sportId).eq('dayKey', args.dayKey))
+            .take(40);
+          const normTeam = (value: string) => String(value ?? '')
+            .normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+            .replace(/[^a-z0-9]+/g, ' ').trim();
+          const targetTeams = `${normTeam(match.homeTeam)}|${normTeam(match.awayTeam)}`;
+          const ewinPeers: Record<string, unknown> = {};
+          for (const row of peerRows) {
+            const rowTeams = row.teamKey || `${normTeam(row.homeTeam)}|${normTeam(row.awayTeam)}`;
+            if (row.matchId === vv.matchId || rowTeams === targetTeams) ewinPeers[row.peer] = row.forecast;
+          }
           await ctx.db.insert('predictionEvidence', {
           dayKey: args.dayKey, sportId: args.sportId, matchId: vv.matchId,
           capturedAt: now, startTime: match.startTime, modelVersion: `${vv.llmProvider || 'deterministic'}:archive-v2`,
           publishedPicks, decisions: {version:DECISION_VERSION,markets:decideMarkets(publishedPicks,scope),met:args.sportId==='basketball'?metDecision(scope):null}, rulesVersion:DECISION_VERSION,
           source: match.source, dataQuality: match.dataQuality, odds: match.oddsSnapshot ?? match.scopes, report: aiReport,
-          homeTeam: match.homeTeam, awayTeam: match.awayTeam
+          homeTeam: match.homeTeam, awayTeam: match.awayTeam,
+          ...(Object.keys(ewinPeers).length ? { ewinPeers } : {})
         });
         }
       }

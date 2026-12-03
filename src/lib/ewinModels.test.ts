@@ -144,6 +144,16 @@ describe('weight learning', () => {
     expect(total).toBeCloseTo(1, 3);
   });
 
+  it('keeps unmeasured sources at their prior absolute weight', () => {
+    // Only PulseOdds has settled rows; CaveBettor and PuntersEdge must not be
+    // diluted simply because a sibling was measured first.
+    const onlyPulse = rows.filter((r) => r.source === 'pulseodds');
+    const result = learnWeights(onlyPulse, DEFAULT_WEIGHTS);
+    expect(result.weights.cavebettor).toBeCloseTo(DEFAULT_WEIGHTS.cavebettor, 3);
+    expect(result.weights.puntersedge).toBeCloseTo(DEFAULT_WEIGHTS.puntersedge, 3);
+    expect(result.weights.pulseodds).toBeCloseTo(DEFAULT_WEIGHTS.pulseodds, 3);
+  });
+
   it('never drops a source below the floor', () => {
     const result = learnWeights(rows, { pulseodds: 0.4, cavebettor: 0.4, puntersedge: 0.2 });
     expect(result.weights.cavebettor).toBeGreaterThanOrEqual(0.05);

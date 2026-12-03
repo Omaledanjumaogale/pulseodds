@@ -42,6 +42,15 @@ describe('translateCaveBettorPayload', () => {
     expect((fixtures[1] as any).sport).toBe('hockey');
   });
 
+  it('normalises confidence published as a 0–1 fraction', () => {
+    const { fixtures } = translateCaveBettorPayload({
+      fixtures: [
+        { fixture: { id: 'frac', sport: 'football' }, home: { name: 'A' }, away: { name: 'B' }, probabilities: { home: 0.5 }, confidence: 0.63 }
+      ]
+    });
+    expect((fixtures[0] as any).confidence).toBe(0.63);
+  });
+
   it('tolerates an empty or unexpected payload', () => {
     expect(translateCaveBettorPayload(null).fixtures).toEqual([]);
     expect(translateCaveBettorPayload({}).fixtures).toEqual([]);

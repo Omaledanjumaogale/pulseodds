@@ -183,13 +183,21 @@ export function learnWeights(
   }
   const best = eligible[0].brier;
   const target: EwinWeights = { ...current };
-  for (const source of EWIN_SOURCES) {
-    const score = eligible.find((s) => s.source === source);
-    // Unmeasured sources keep their prior weight — absence of evidence is not
-    // evidence of poor performance.
-    if (!score) continue;
-    target[source] = Math.exp(-4 * Math.max(0, score.brier - best));
+  const measured = EWIN_SOURCES.filter((s) => eligible.some((e) => e.source === s));
+  const measuredPrior = measured.reduce((a, s) => a + Math.max(0, current[s]), 0);
+  // Unmeasured sources keep their prior ABSOLUTE weight — absence of evidence
+  // is not evidence of poor performance. Only the measured sources' share is
+  // redistributed among them, so a model with no observations is never diluted
+  // just because a sibling was measured.
+  const measuredShare = Math.max(floor * measured.length, Math.min(1, measuredPrior || 1 - floor * (EWIN_SOURCES.length - measured.length)));
+  const raw: Partial<EwinWeights> = {};
+  for (const source of measured) {
+    const score = eligible.find((s) => s.source === source)!;
+    raw[source] = Math.exp(-4 * Math.max(0, score.brier - best));
   }
+  const rawTotal = measured.reduce((a, s) => a + (raw[s] ?? 0), 0);
+  if (rawTotal <= 0) return { weights: { ...current }, scores, changed: false, note: 'Degenerate target weights.' };
+  for (const source of measured) target[source] = Math.max(floor, ((raw[source] ?? 0) / rawTotal) * measuredShare);
   const total = EWIN_SOURCES.reduce((a, s) => a + target[s], 0);
   if (total <= 0) return { weights: { ...current }, scores, changed: false, note: 'Degenerate target weights.' };
   for (const source of EWIN_SOURCES) target[source] = Math.max(floor, target[source] / total);

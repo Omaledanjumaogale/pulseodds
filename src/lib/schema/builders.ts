@@ -20,7 +20,7 @@ export const SITE: SiteConfig = {
   tagline: 'Read the odds. Own the edge. Beat the Bookies.',
   url: 'https://pulseodds.ewinproject.org',
   description:
-    'PulseOdds is a mathematical sports odds screening platform for football, basketball, tennis and table tennis. Profile verdicts, confidence scoring, and auto-saved picks for informed Nigerian punters.',
+    'PulseOdds is an AI Predictor for football, basketball, tennis, ice hockey and baseball. It fuses three independent models into one calibrated probability per selection, retrained daily on settled fixtures, for informed Nigerian punters.',
   logo: 'https://pulseodds.ewinproject.org/favicon.svg',
   ogImage: 'https://pulseodds.ewinproject.org/og-image.png',
   locale: 'en_NG',
@@ -179,7 +179,7 @@ export function buildHowToSchema(
   };
 }
 
-/** Build SoftwareApplication schema for the screener SaaS */
+/** Build SoftwareApplication schema for the AI Predictor */
 export function buildSoftwareAppSchema(): SchemaBase {
   return {
     '@context': 'https://schema.org',
@@ -193,7 +193,7 @@ export function buildSoftwareAppSchema(): SchemaBase {
       '@type': 'Offer',
       price: '5000',
       priceCurrency: 'NGN',
-      description: 'Monthly Punter Access Pass — full access to all 4 sport screeners',
+      description: 'Monthly Punter Access Pass — full access to the AI Predictor across all five sports',
       availability: 'https://schema.org/InStock'
     },
     author: {

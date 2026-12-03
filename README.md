@@ -7,7 +7,7 @@
 [![Cloudflare Pages](https://img.shields.io/badge/Deployment-Cloudflare_Pages-f38020?style=flat-square&logo=cloudflare)](https://pages.cloudflare.com/)
 
 > **Version:** 3.0.0 (E-WIN Ensemble Edition)
-> **Architecture:** SvelteKit SPA on Cloudflare Pages + Convex (data, auth, cron) + Cloudflare R2 (bulk data plane) + a public Pages Function bridge at `/ewin/*`.
+> **Architecture:** SvelteKit SPA on Cloudflare Pages + Convex (data, auth, cron) + an optional Cloudflare R2 bulk-data plane + a public Pages Function bridge at `/ewin/*`.
 
 ---
 
@@ -73,10 +73,15 @@ An unreachable peer contributes nothing; the ensemble falls back to the engine a
 
 `convex/ewinModel.ts`, cron `ewin-model-retrain` (daily 01:20 UTC):
 
-1. Page settled `predictionEvidence` (cursor-based, bounded).
-2. Grade each published pick with `gradeSelection` against the final score.
-3. Derive the equivalent peer probability for the same selection.
-4. Upsert one observation per `(match, selection, source)` — idempotent, 120-day retention.
+1. Page settled `predictionEvidence` since the stored watermark (cursor-based, bounded,
+   with a 3-day settlement overlap).
+2. Keep only independently priced picks (`priceVerified !== false`) and skip
+   peer-derived fixtures (`dataQuality: 'peer-model'`) — a model never trains on a
+   price it produced itself.
+3. Grade each retained pick with `gradeSelection` against the final score.
+4. Read peer probabilities from the snapshot frozen on the evidence row at publish
+   time (never the live signal table), then upsert one observation per
+   `(match, selection, source)` — idempotent, 120-day retention.
 5. `learnWeights` recomputes weights from Brier/log-loss: **≥40 settled selections** per model,
    **30% learning rate**, **5% drift tolerance** (`shouldRollback`).
 6. Promote or hold; every run is recorded in `ewinModelRuns` (ring-buffered to 20).
@@ -86,7 +91,8 @@ from the peers with `ewinBridge.seedFromPeers`.
 
 ## Public bridge (`/ewin/*`)
 
-`functions/ewin/[[path]].js` is a Cloudflare Pages Function over the `BLOB` R2 binding:
+`functions/ewin/[[path]].js` is a Cloudflare Pages Function over the optional `BLOB` R2 binding
+(it returns a clear 503 for `/ewin/live` until the bucket is created and bound):
 
 | Route | Description |
 |---|---|
@@ -104,7 +110,7 @@ from the peers with `ewinBridge.seedFromPeers`.
 | `EWIN_PEER_TOKEN` | Convex env **and** Pages secrets | Bearer token for `/ewin/signals` push and `/ewin/publish` (min 16 chars) |
 | `EWIN_PEER_CAVEBETTOR_URL` | Convex env | Override the CaveBettor signal endpoint |
 | `EWIN_PEER_PUNTERSEDGE_URL` | Convex env | Override the PuntersEdge signal endpoint |
-| `R2_*` / `BLOB` binding | Convex + Pages | Shared snapshot bucket (`pulseodds-blobs`) |
+| `R2_*` / `BLOB` binding | Convex + Pages | Shared snapshot bucket (`pulseodds-blobs`). Optional: the `[[r2_buckets]]` block in `wrangler.toml` stays commented out until the bucket exists — a binding to a missing bucket fails the whole Pages deployment. Create it with `npx wrangler r2 bucket create pulseodds-blobs`, then uncomment. |
 
 Never commit these values. Set them through Settings → Project settings → Secrets (app) and the
 Convex dashboard → deployment → Settings → Environment Variables (backend).

@@ -321,6 +321,10 @@ export default defineSchema({
       reportTop3: v.optional(v.any()), payloadKey: v.optional(v.string()),
       payloadBytes: v.optional(v.number()), payloadArchivedAt: v.optional(v.number()),
       publishedPicks: v.optional(v.array(v.object({marketId:v.string(),marketTitle:v.string(),label:v.string(),probability:v.number(),odds:v.number(),priceVerified:v.optional(v.boolean()),margin:v.optional(v.number()),ev:v.optional(v.number()),confluenceTier:v.optional(v.string())}))),
+      // Peer forecasts exactly as they were when this pick was published. The
+      // retrain loop reads this snapshot — never today's signal table — so a
+      // peer vote cannot be reconstructed after kickoff (look-ahead leakage).
+      ewinPeers: v.optional(v.any()),
       decisions: v.optional(v.any()), rulesVersion: v.optional(v.string()),
       periodScores: v.optional(v.record(v.string(),v.object({home:v.number(),away:v.number()}))),
       homeTeam: v.optional(v.string()), awayTeam: v.optional(v.string()), finalScore: v.optional(v.string()), settledAt: v.optional(v.number())
@@ -603,7 +607,10 @@ export default defineSchema({
     scores: v.optional(v.any()),
     note: v.string(),
     updatedAt: v.number(),
-    promotedAt: v.number()
+    promotedAt: v.number(),
+    // High-water mark (capturedAt) of evidence already graded by the retrain
+    // loop, so the daily pass reads only recent rows instead of the full archive.
+    processedThrough: v.optional(v.number())
   }).index('by_scope', ['scope']),
 
   // Ring-buffered retrain history (capped by convex/ewinModel.ts).
