@@ -559,6 +559,7 @@
     {#if !isSignUp}<p class="auth-footer"><a href="/auth/reset">Forgot your password?</a></p>{/if}
 
     <div class="auth-footer">
+      <a class="ewin-sso-btn" href="/auth/ewin/start">Continue with E-WIN</a>
       {#if isSignUp}
         Already have an account? <a href="/auth?mode=login">Log in</a>
       {:else}

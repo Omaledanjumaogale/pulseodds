@@ -1,0 +1,8 @@
+{
+  "app": "pulseodds",
+  "sso": {
+    "enabled": true,
+    "start": "/auth/ewin/start",
+    "callback": "/auth/ewin/callback"
+  }
+}

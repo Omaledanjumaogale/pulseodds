@@ -1,5 +1,5 @@
 import { httpRouter } from "convex/server";
-import { auth } from "./auth";
+import { authComponent, createAuth } from "./auth";
 import { httpAction } from "./_generated/server";
 import { api, internal } from "./_generated/api";
 import { verifiedPayment, validWebhookSignature } from './paymentValidation';
@@ -8,7 +8,7 @@ import { normalisePeerPayload, peerSecretMatches } from './ewinBridge';
 declare const process: { env: Record<string, string | undefined> };
 
 const http = httpRouter();
-auth.addHttpRoutes(http);
+authComponent.registerRoutes(http, createAuth);
 
 // Flutterwave Webhook Listener
 // Webhook URL: https://gallant-minnow-735.eu-west-1.convex.site/webhooks/flutterwave

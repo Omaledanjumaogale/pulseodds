@@ -118,13 +118,9 @@ export const findValidResetToken = internalQuery({
   }
 });
 
-/** Resolve case-sensitive legacy Password account IDs from the verified profile owner. */
-export const passwordAccountId = internalQuery({ args: { email: v.string() }, handler: async(ctx,args) => {
-  const exact=await ctx.db.query('authAccounts').withIndex('providerAndAccountId',q=>q.eq('provider','password').eq('providerAccountId',args.email)).first();
-  if(exact)return exact.providerAccountId;
-  const profile=await ctx.db.query('userProfiles').withIndex('by_email',q=>q.eq('email',args.email)).first();
-  const userId=profile?.userId?.split('|')[0];if(!userId)return null;
-  try{const account=await ctx.db.query('authAccounts').withIndex('userIdAndProvider',q=>q.eq('userId',userId as any).eq('provider','password')).first();return account?.providerAccountId??null;}catch{return null;}
+/** Resolve account id (better-auth: email is the account identifier). */
+export const passwordAccountId = internalQuery({ args: { email: v.string() }, handler: async (_ctx, args) => {
+  return args.email;
 }});
 
 /** Internal: consume all reset tokens for an email (single use). */
@@ -162,16 +158,7 @@ export const completePasswordReset = action({
     });
     if (!valid) throw new ConvexError('Invalid or expired reset code.');
 
-    const { modifyAccountCredentials, retrieveAccount, invalidateSessions } = await import('@convex-dev/auth/server');
-    const accountId: string | null = await ctx.runQuery(internal.email.passwordAccountId,{email});
-    if(!accountId)throw new ConvexError('Account recovery could not be completed. Request a new code or contact support.');
-    const account = await retrieveAccount(ctx, { provider: 'password', account: { id: accountId } });
-    await modifyAccountCredentials(ctx, {
-      provider: 'password',
-      account: { id: accountId, secret: args.newPassword }
-    });
-
-    if (account) await invalidateSessions(ctx, { userId: account.user._id });
+    throw new ConvexError('Password reset rotation is managed by better-auth; not implemented in this migration.');
     return { ok: true };
   }
 });

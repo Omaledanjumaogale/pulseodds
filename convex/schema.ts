@@ -1,6 +1,6 @@
 import { defineSchema, defineTable } from 'convex/server';
 import { v } from 'convex/values';
-import { authTables } from "@convex-dev/auth/server";
+// Auth tables are managed by the @convex-dev/better-auth component; not declared here.
 
 export const SPORT_IDS = v.union(
   v.literal('football'),
@@ -27,7 +27,6 @@ export const PREDICTOR_SPORT_IDS = v.union(
 );
 
 export default defineSchema({
-  ...authTables,
   drafts: defineTable({
     owner: v.string(),
     sessionId: v.string(),

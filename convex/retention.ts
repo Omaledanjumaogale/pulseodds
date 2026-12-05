@@ -208,27 +208,7 @@ export const purgeAggressive = internalMutation({
       await ctx.scheduler.runAfter(0, internal.authMaintenance.pruneAuthTokens, { batches: 8 });
     } catch { /* scheduler unavailable — the dedicated cron still runs */ }
 
-    if (summary.total < maxDeletes) {
-      try {
-        // Cap the authAccounts at the smallest defensible subset (keep 1 admin
-        // + 1 tester row so seeded logins keep working). The password rows
-        // are NOT used by other tables — dropping them is safe until the user
-        // re-runs `node scripts/seed-accounts.cjs`.
-        const accounts = await ctx.db.query('authAccounts').collect();
-        for (const a of accounts) {
-          if (summary.total >= maxDeletes) break;
-          // Drop by `provider` first — keep at most one Password account per
-          // protected email. Done by sorting: the most recently active row per
-          // provider/email survives.
-          const provider = (a as any).provider;
-          if (provider !== 'password') {
-            await ctx.db.delete(a._id);
-            summary.authAccounts++;
-            summary.total++;
-          }
-        }
-      } catch { /* table may not exist */ }
-    }
+    // better-auth manages accounts in its own component DB; nothing to purge here.
 
     // 5. Convex system table `_scheduled_functions` (the scheduler queue/job
     //    log). System tables are READ-ONLY via ctx.db.system, so rows cannot

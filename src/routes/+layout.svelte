@@ -8,6 +8,9 @@
   import { page } from '$app/stores';
   import { goto } from '$app/navigation';
   import { authState, initAuth, setUnauthenticated, fetchTesterSession, isTesterEmail } from '$lib/authStore.svelte';
+  import { createSvelteAuthClient } from '@mmailaender/convex-better-auth-svelte/svelte';
+  import { authClient } from '$lib/auth-client';
+  createSvelteAuthClient({ authClient });
   import { notify } from '$lib/notificationStore';
   import { onMount } from 'svelte';
   import { browser } from '$app/environment';
