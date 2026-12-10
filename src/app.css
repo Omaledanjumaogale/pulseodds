@@ -1,3 +1,4 @@
+@import '@fontsource-variable/inter';
 /* ============================================================
    PulseOdds — Global Design Token System & Base Styles
    Design language: "Court & Volt" — ink-navy surfaces,
@@ -93,7 +94,7 @@
   --c-option-text:  #f2f6ff;
 
   /* Typography */
-  --font-brand:   'Outfit Variable', 'Outfit', system-ui, -apple-system, sans-serif;
+  --font-brand:   'Inter Variable', 'Outfit Variable', system-ui, -apple-system, sans-serif;
   --font-display: 'Space Grotesk', 'Outfit Variable', system-ui, sans-serif;
   --font-mono:    'JetBrains Mono', 'SF Mono', monospace;
 

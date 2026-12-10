@@ -558,6 +558,80 @@ export const markSubscribed = internalMutation({
   }
 });
 
+/**
+ * E-WIN central-wallet grant (the CaveBettor pricing system, replicated).
+ *
+ * Called ONLY by the billing Pages Function after the hub bridge has
+ * settled the charge (quote → hold). The shared secret proves the caller is
+ * that function: it is stored as the WALLET_GRANT_SECRET Convex env var and
+ * as a Pages secret, and never ships to browsers. Idempotent by receipt —
+ * a retried grant returns the existing expiry instead of double-extending.
+ * Wallet plans grant the `punter` tier (AI Predictor access); the Master
+ * tier remains on the Flutterwave rail.
+ */
+export const grantWalletPass = mutation({
+  args: {
+    secret: v.string(),
+    email: v.string(),
+    interval: v.union(v.literal('week'), v.literal('month')),
+    amountKobo: v.number(),
+    receipt: v.string()
+  },
+  handler: async (ctx, args) => {
+    const expected = process.env.WALLET_GRANT_SECRET;
+    if (!expected || args.secret !== expected) {
+      throw new ConvexError('Wallet grant not authorised.');
+    }
+    const now = Date.now();
+    const email = args.email.trim().toLowerCase();
+    const txRef = `ewin-wallet:${args.receipt}`;
+    const days = args.interval === 'week' ? 7 : 30;
+    const priceNgn = args.interval === 'week' ? 1000 : 3000;
+    if (args.amountKobo !== priceNgn * 100) {
+      throw new ConvexError('Wallet grant amount does not match the plan price.');
+    }
+
+    const settled = await ctx.db.query('subscriptions')
+      .withIndex('by_txRef', (q) => q.eq('txRef', txRef)).first();
+    const profile = await ctx.db.query('userProfiles')
+      .withIndex('by_email', (q) => q.eq('email', email)).first();
+    if (settled?.status === 'successful') {
+      if (settled.email !== email) throw new ConvexError('Payment belongs to another account.');
+      return { success: true, expiresAt: profile?.subscriptionExpiresAt ?? null, alreadyApplied: true };
+    }
+    if (!profile) throw new ConvexError('Account profile is missing. Create your profile before settling payment.');
+
+    const currentExpiry = profile.subscriptionExpiresAt ?? 0;
+    const base = profile.isSubscribed && currentExpiry > now ? currentExpiry : now;
+    const expiresAt = base + days * 24 * 60 * 60 * 1000;
+
+    await ctx.db.patch(profile._id, {
+      isSubscribed: true,
+      subscriptionExpiresAt: expiresAt,
+      subscriptionTier: 'punter',
+      flutterwaveTxRef: txRef,
+      updatedAt: now
+    });
+
+    if (settled) {
+      await ctx.db.patch(settled._id, { status: 'successful', updatedAt: now });
+    } else {
+      await ctx.db.insert('subscriptions', {
+        email,
+        txRef,
+        tier: 'punter',
+        amount: priceNgn,
+        currency: 'NGN',
+        status: 'successful',
+        createdAt: now,
+        updatedAt: now
+      });
+    }
+
+    return { success: true, expiresAt };
+  }
+});
+
 // Backward-compatible subscription check (also used by legacy flows). Derives
 // admin/tester status server-side and never trusts a client-supplied flag.
 export const checkSubscription = query({

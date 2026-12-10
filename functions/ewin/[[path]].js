@@ -34,11 +34,11 @@ const MAX_BODY_BYTES = 900 * 1024;
 // Predictor can populate its schedule even when the Convex day cache is empty.
 const FIXTURE_FEEDS = {
   cavebettor: 'https://cavebettor.ewinproject.org/api/fixtures?limit=300',
-  puntersedge: 'https://puntersedge.ewinproject.org/api/preview'
+  puntersedge: 'https://puntersedge.ewinproject.org/api/shared/fixtures'
 };
 const PEERS = [
   { id: 'cavebettor', name: 'CaveBettor', url: 'https://cavebettor.ewinproject.org', feed: 'https://cavebettor.ewinproject.org/api/fixtures', capability: 'model-led forecasts + odds intelligence' },
-  { id: 'puntersedge', name: 'PuntersEdge', url: 'https://puntersedge.ewinproject.org', feed: 'https://puntersedge.ewinproject.org/api/preview', capability: 'walk-forward calibrated pricing + value board' }
+  { id: 'puntersedge', name: 'PuntersEdge', url: 'https://puntersedge.ewinproject.org', feed: 'https://puntersedge.ewinproject.org/api/shared/fixtures', capability: 'walk-forward calibrated pricing + value board' }
 ];
 const SITE = 'https://pulseodds.ewinproject.org';
 // Hard caps so a peer that suddenly publishes a huge slate cannot turn the

@@ -122,6 +122,51 @@
     }
   }
 
+  // ── E-WIN central wallet (the CaveBettor pricing system, replicated) ──
+  let walletInterval = $state<'week' | 'month'>('month');
+  let walletBusy = $state(false);
+  let walletMsg = $state('');
+  let walletConfigured = $state<boolean | null>(null);
+
+  onMount(() => {
+    fetch('/billing/wallet')
+      .then((r) => r.json())
+      .then((b) => (walletConfigured = Boolean(b?.walletConfigured)))
+      .catch(() => (walletConfigured = false));
+  });
+
+  async function payWithWallet() {
+    if (!userEmail) {
+      notify('Sign in first, then pay from your E-WIN wallet.', 'info', 'Wallet Checkout');
+      return;
+    }
+    walletBusy = true;
+    walletMsg = '';
+    try {
+      const res = await fetch('/billing/wallet', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: userEmail, interval: walletInterval })
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || !body?.ok) {
+        walletMsg = body?.message ?? 'The E-WIN wallet checkout did not complete.';
+        notify(walletMsg, 'error', 'Wallet Checkout');
+        return;
+      }
+      walletMsg = body.message ?? 'Wallet plan activated.';
+      await refreshAccess(true);
+      verifyingSuccess = true;
+      notify(walletMsg, 'success', 'Subscription Activated!', 6000);
+      setTimeout(() => goto('/predictor'), 1500);
+    } catch {
+      walletMsg = 'Could not reach the E-WIN wallet endpoint.';
+      notify(walletMsg, 'error', 'Wallet Checkout');
+    } finally {
+      walletBusy = false;
+    }
+  }
+
   function handleDirectPayment() {
     const active = PLANS[plan];
     // Both tiers now have an official Flutterwave web-checkout link shared from
@@ -301,6 +346,22 @@
 
     <!-- Action Buttons -->
     <div class="actions-group">
+      <!-- E-WIN central wallet: ₦1,000/week · ₦3,000/month (shared pricing) -->
+      <div class="wallet-box">
+        <p class="wallet-title">Pay from your E-WIN central wallet</p>
+        <p class="wallet-sub">One wallet across the E-WIN platforms — the same pricing as CaveBettor. No card stored here.</p>
+        <div class="wallet-toggle" role="radiogroup" aria-label="Wallet plan interval">
+          <button type="button" role="radio" aria-checked={walletInterval === 'week'} class:is-active={walletInterval === 'week'} disabled={walletBusy} onclick={() => (walletInterval = 'week')}>₦1,000 / week</button>
+          <button type="button" role="radio" aria-checked={walletInterval === 'month'} class:is-active={walletInterval === 'month'} disabled={walletBusy} onclick={() => (walletInterval = 'month')}>₦3,000 / month</button>
+        </div>
+        <button type="button" class="btn-primary-checkout" onclick={payWithWallet} disabled={walletBusy || verifying}>
+          <Lock size={20} />
+          <span>{walletBusy ? 'Charging central wallet…' : 'Pay from E-WIN wallet'}</span>
+        </button>
+        {#if walletMsg}<p class="wallet-msg" role="status">{walletMsg}</p>{/if}
+        {#if walletConfigured === false}<p class="wallet-note">E-WIN wallet bridge not configured on this deployment yet — use Flutterwave below meanwhile.</p>{/if}
+      </div>
+
       <!-- Direct Flutterwave Payment Link -->
       <button
         type="button"
@@ -333,6 +394,16 @@
 </div>
 
 <style>
+  .wallet-box { border: 1px solid var(--c-border, rgba(255,255,255,0.1)); border-radius: 16px; padding: 16px; margin-bottom: 12px; background: color-mix(in srgb, var(--c-orange, #fb923c) 7%, transparent); }
+  .wallet-title { margin: 0; font-weight: 800; font-size: 14px; }
+  .wallet-sub { margin: 4px 0 0; font-size: 12px; color: var(--c-muted, #8899bb); }
+  .wallet-toggle { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0; }
+  .wallet-toggle button { border: 1px solid var(--c-border, rgba(255,255,255,0.1)); border-radius: 999px; padding: 10px 8px; font-weight: 700; font-size: 13px; background: transparent; color: inherit; cursor: pointer; }
+  .wallet-toggle button.is-active { border-color: var(--c-orange, #fb923c); color: var(--c-orange, #fb923c); }
+  .wallet-toggle button:disabled { opacity: 0.5; cursor: wait; }
+  .wallet-msg { margin: 10px 0 0; font-size: 12.5px; }
+  .wallet-note { margin: 10px 0 0; font-size: 11.5px; color: var(--c-muted, #8899bb); }
+
   .checkout-root {
     min-height: 100dvh;
     display: flex;
