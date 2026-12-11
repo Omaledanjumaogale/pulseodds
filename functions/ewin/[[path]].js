@@ -54,7 +54,7 @@ const PEERS = [
 const SITE = 'https://pulseodds.ewinproject.org';
 // Hard caps so a peer that suddenly publishes a huge slate cannot turn the
 // mobile fixture feed into a multi-megabyte download.
-const MAX_FIXTURES_PER_PEER = 200;
+const MAX_FIXTURES_PER_PEER = 280;
 
 // The peers spell sports differently (`iceHockey`, `soccer`, bare `NBA`). The
 // predictor's five sport ids are the only contract, so map before filtering.
