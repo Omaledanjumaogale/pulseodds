@@ -135,6 +135,32 @@
       .catch(() => (walletConfigured = false));
   });
 
+  // ── Referrals & earnings (25% lifetime commission, as on CaveBettor) ──
+  let referral = $state<any>(null);
+  let referralMsg = $state('');
+  let payoutBusy = $state(false);
+
+  async function loadReferral() {
+    if (!userEmail) return;
+    try {
+      const client = await getConvexClient();
+      referral = await client.mutation(api.referrals.ensureReferral, { email: userEmail });
+    } catch { /* card stays hidden until the referral service answers */ }
+  }
+  $effect(() => { if (userEmail) void loadReferral(); });
+
+  async function requestPayout() {
+    if (!userEmail) return;
+    payoutBusy = true; referralMsg = '';
+    try {
+      const client = await getConvexClient();
+      const result: any = await client.mutation(api.referrals.requestPayout, { email: userEmail });
+      referralMsg = result?.ok ? `Payout of ₦${((result.amountKobo ?? 0) / 100).toLocaleString()} requested to your E-WIN central wallet.` : (result?.error ?? 'Payout could not be requested.');
+      if (result?.ok) await loadReferral();
+    } catch { referralMsg = 'Could not reach the payout service.'; }
+    finally { payoutBusy = false; }
+  }
+
   async function payWithWallet() {
     if (!userEmail) {
       notify('Sign in first, then pay from your E-WIN wallet.', 'info', 'Wallet Checkout');
@@ -362,6 +388,35 @@
         {#if walletConfigured === false}<p class="wallet-note">E-WIN wallet bridge not configured on this deployment yet — use Flutterwave below meanwhile.</p>{/if}
       </div>
 
+      <!-- Referrals & earnings: 25% lifetime commission on downline payments -->
+      {#if referral}
+      <div class="wallet-box referral-box">
+        <div class="wallet-title-row">
+          <p class="wallet-title">Referrals &amp; earnings</p>
+          <span class="referral-badge">25% lifetime</span>
+        </div>
+        <p class="wallet-sub">Share your code — when someone joins through it and pays, you earn 25% of every payment they make, forever.</p>
+        <div class="referral-row">
+          <code class="referral-code">{referral.code}</code>
+          <button type="button" class="btn-secondary-checkout referral-copy" onclick={() => { try { navigator.clipboard.writeText(`${window.location.origin}/auth?ref=${referral.code}`); referralMsg = 'Referral link copied.'; } catch { referralMsg = `Share: ${window.location.origin}/auth?ref=${referral.code}`; } }}>Copy link</button>
+        </div>
+        <div class="referral-stats">
+          <div><strong>₦{((referral.balanceKobo ?? 0) / 100).toLocaleString()}</strong><span>Available</span></div>
+          <div><strong>₦{((referral.lifetimeKobo ?? 0) / 100).toLocaleString()}</strong><span>Lifetime earned</span></div>
+          <div><strong>{referral.downlineCount ?? 0}</strong><span>Downline</span></div>
+        </div>
+        {#if referral.entries?.length}
+        <ul class="referral-entries">
+          {#each referral.entries.slice(0, 5) as entry}
+            <li><span>{entry.from}</span><strong>+₦{(entry.amountKobo / 100).toLocaleString()}</strong></li>
+          {/each}
+        </ul>
+        {/if}
+        <button type="button" class="btn-secondary-checkout" disabled={payoutBusy || !(referral.balanceKobo >= 100000)} onclick={requestPayout}>{payoutBusy ? 'Requesting…' : 'Pay out to E-WIN wallet (₦1,000 min)'}</button>
+        {#if referralMsg}<p class="wallet-msg" role="status">{referralMsg}</p>{/if}
+      </div>
+      {/if}
+
       <!-- Direct Flutterwave Payment Link -->
       <button
         type="button"
@@ -395,6 +450,17 @@
 
 <style>
   .wallet-box { border: 1px solid var(--c-border, rgba(255,255,255,0.1)); border-radius: 16px; padding: 16px; margin-bottom: 12px; background: color-mix(in srgb, var(--c-orange, #fb923c) 7%, transparent); }
+  .referral-box { background: color-mix(in srgb, var(--c-orange, #fb923c) 4%, transparent); }
+  .wallet-title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .referral-badge { font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: color-mix(in srgb, var(--c-orange, #fb923c) 18%, transparent); color: var(--c-orange, #fb923c); }
+  .referral-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
+  .referral-code { font-family: var(--font-mono, monospace); font-weight: 700; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--c-border, rgba(255,255,255,0.12)); }
+  .referral-copy { width: auto; padding: 8px 14px; }
+  .referral-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; text-align: center; }
+  .referral-stats div { border: 1px solid var(--c-border, rgba(255,255,255,0.1)); border-radius: 12px; padding: 10px 6px; display: flex; flex-direction: column; gap: 2px; }
+  .referral-stats span { font-size: 11px; opacity: 0.7; }
+  .referral-entries { list-style: none; margin: 8px 0 12px; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+  .referral-entries li { display: flex; justify-content: space-between; gap: 8px; }
   .wallet-title { margin: 0; font-weight: 800; font-size: 14px; }
   .wallet-sub { margin: 4px 0 0; font-size: 12px; color: var(--c-muted, #8899bb); }
   .wallet-toggle { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0; }

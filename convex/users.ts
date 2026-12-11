@@ -5,6 +5,7 @@ import { v, ConvexError } from 'convex/values';
 import { enforceRateLimit } from './rateLimit';
 import { logAuditEvent } from './auditLog';
 import { verifiedPayment } from './paymentValidation';
+import { creditCommission } from './referrals';
 
 declare const process: { env: Record<string, string | undefined> };
 
@@ -554,6 +555,10 @@ export const markSubscribed = internalMutation({
       });
     }
 
+    // 25% lifetime referral commission on the settled payment (idempotent
+    // per receipt) — same transaction, so it can never double-pay.
+    await creditCommission(ctx, email, Math.round((existingSub?.amount ?? args.amount ?? 5000) * 100), args.txRef, args.tier ?? 'punter');
+
     return { success: true, expiresAt };
   }
 });
@@ -627,6 +632,10 @@ export const grantWalletPass = mutation({
         updatedAt: now
       });
     }
+
+    // 25% lifetime referral commission on the settled wallet payment
+    // (idempotent per receipt; a retried grant cannot double-pay).
+    await creditCommission(ctx, email, args.amountKobo, txRef, args.interval === 'week' ? 'pro-weekly' : 'pro');
 
     return { success: true, expiresAt };
   }

@@ -48,6 +48,7 @@ import type * as predictorStats from "../predictorStats.js";
 import type * as presence from "../presence.js";
 import type * as pushSubscriptions from "../pushSubscriptions.js";
 import type * as rateLimit from "../rateLimit.js";
+import type * as referrals from "../referrals.js";
 import type * as recordOwnership from "../recordOwnership.js";
 import type * as releaseOps from "../releaseOps.js";
 import type * as retention from "../retention.js";
@@ -119,6 +120,7 @@ declare const fullApi: ApiFromModules<{
   presence: typeof presence;
   pushSubscriptions: typeof pushSubscriptions;
   rateLimit: typeof rateLimit;
+  referrals: typeof referrals;
   recordOwnership: typeof recordOwnership;
   releaseOps: typeof releaseOps;
   retention: typeof retention;

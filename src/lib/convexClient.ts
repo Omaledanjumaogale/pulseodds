@@ -458,6 +458,11 @@ export const api = {
     syncAccess: 'users:syncAccess',
     verifyFlutterwaveCharge: 'users:verifyFlutterwaveCharge'
   },
+  referrals: {
+    captureReferral: 'referrals:captureReferral',
+    ensureReferral: 'referrals:ensureReferral',
+    requestPayout: 'referrals:requestPayout'
+  },
   // Tester access codes: admin issues them, testers register against one and
   // activate it on a single device (which starts the 3-month trial clock).
   testerCodes: {

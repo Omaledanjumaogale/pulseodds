@@ -229,6 +229,14 @@
             consentAccepted: true,
             userId
           });
+          // Referral attribution (25% lifetime commission for the referrer):
+          // attach ?ref=PO-XXXXXXXX from the shared link, if present.
+          try {
+            const ref = new URLSearchParams(window.location.search).get('ref') ?? '';
+            if (/^PO-[A-Z2-9]{8}$/i.test(ref)) {
+              await client.mutation(api.referrals.captureReferral, { code: ref.toUpperCase(), email: cleanEmail });
+            }
+          } catch { /* attribution is best-effort */ }
       }
 
       const isSubscribed = !!access.isSubscribed;

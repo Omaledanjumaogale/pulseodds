@@ -109,6 +109,47 @@ export default defineSchema({
     .index('by_email', ['email'])
     .index('by_txRef', ['txRef']),
 
+  // ── Referrals (25% lifetime downline commission, as on CaveBettor) ─────────
+  // One code doc per referrer (created lazily on first summary/capture), one
+  // attribution per downline account, and a wallet + ledger per referrer.
+  // Commissions credit inside the payment-settlement mutations themselves
+  // (grantWalletPass / markSubscribed), idempotent per payment receipt.
+  referralCodes: defineTable({
+    code: v.string(),
+    ownerEmail: v.string(),
+    createdAt: v.number(),
+    downline: v.array(v.object({ email: v.string(), joinedAt: v.string() }))
+  }).index('by_code', ['code']),
+
+  referralAttributions: defineTable({
+    email: v.string(),
+    referredBy: v.string(),
+    joinedAt: v.string()
+  }).index('by_email', ['email']),
+
+  referralWallets: defineTable({
+    email: v.string(),
+    balanceKobo: v.number(),
+    lifetimeKobo: v.number(),
+    updatedAt: v.number()
+  }).index('by_email', ['email']),
+
+  referralLedger: defineTable({
+    ownerEmail: v.string(),
+    fromEmail: v.string(),
+    amountKobo: v.number(),
+    receipt: v.string(),
+    planId: v.optional(v.string()),
+    at: v.number()
+  }).index('by_owner', ['ownerEmail']),
+
+  referralPayouts: defineTable({
+    email: v.string(),
+    amountKobo: v.number(),
+    status: v.union(v.literal('requested'), v.literal('paid')),
+    at: v.number()
+  }).index('by_email', ['email']),
+
   // ── Tester access codes (single shared tester login, one code per user) ─────
   // The tester EMAIL/PASSWORD is shared and provisioned server-side; a code is
   // what identifies an individual tester. A code is issued by the super admin,
