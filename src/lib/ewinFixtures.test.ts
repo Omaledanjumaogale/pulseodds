@@ -34,6 +34,26 @@ describe('liveFixturesFromPayloads', () => {
     expect(feed.peers.find((p) => p.id === 'cavebettor')?.online).toBe(true);
   });
 
+  it('does not attach the 0-0 placeholder score to scheduled fixtures', () => {
+    // Regression: CaveBettor scheduled rows carry score {home:0, away:0};
+    // normalising that into finalScore pushed every upcoming fixture into
+    // the Finished tab (Upcoming/Live stayed empty in the AI Predictor).
+    const scheduled = caveBettorRow({ score: { home: 0, away: 0 } });
+    scheduled.fixture = { ...scheduled.fixture, status: 'scheduled' };
+    const feed = liveFixturesFromPayloads({ cavebettor: { fixtures: [scheduled] } });
+    expect(feed.fixtures).toHaveLength(1);
+    expect(feed.fixtures[0].status).toBe('upcoming');
+    expect(feed.fixtures[0].finalScore).toBeUndefined();
+  });
+
+  it('keeps live partial scores and maps halftime to in-play', () => {
+    const live = caveBettorRow({ score: { home: 1, away: 1 } });
+    live.fixture = { ...live.fixture, status: 'halftime' };
+    const feed = liveFixturesFromPayloads({ cavebettor: { fixtures: [live] } });
+    expect(feed.fixtures[0].status).toBe('inplay');
+    expect(feed.fixtures[0].finalScore).toBe('1-1');
+  });
+
   it('filters to the requested sport and day window', () => {
     const second = { ...caveBettorRow(), home: { name: 'Kano Pillars' }, away: { name: 'Plateau United' } };
     second.fixture = { ...second.fixture, id: 'fx_2' };

@@ -445,7 +445,10 @@ export const gradePeerSettlements = internalMutation({
         .withIndex('by_sport_startTime', (q) => q.eq('sportId', sportId).gte('startTime', from))
         .take(300);
       for (const row of rows) {
+        // Grade only genuinely settled fixtures: a placeholder or partial
+        // scoreline on an upcoming/in-play row must never enter the record.
         if (row.dataQuality !== 'peer-model' || !row.finalScore) continue;
+        if (row.status && row.status !== 'finished') continue;
         seen += 1;
         const observations = peerScopeShadowObservations({
           peer: row.source,

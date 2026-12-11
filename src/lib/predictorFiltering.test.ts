@@ -51,7 +51,14 @@ describe('statusOfMatch', () => {
   });
 
   it('treats finalScore as authoritative finished', () => {
-    expect(statusOfMatch(match({ status: 'upcoming', finalScore: '3 - 3' }), NOW)).toBe('finished');
+    expect(statusOfMatch(match({ finalScore: '3 - 3' }), NOW)).toBe('finished');
+  });
+
+  it('never lets a placeholder scoreline outrank an explicit upcoming status', () => {
+    // Regression: scheduled fixtures carry a 0-0 placeholder score; with the
+    // score checked first they all landed in the Finished tab and Upcoming
+    // stayed empty across every sport.
+    expect(statusOfMatch(match({ status: 'upcoming', finalScore: '0-0' }), NOW)).toBe('upcoming');
   });
 });
 

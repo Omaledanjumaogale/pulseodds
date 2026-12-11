@@ -183,6 +183,18 @@ export function normalisePeerPayload(
       `${sportId}-${normName(homeTeam).replace(/ /g, '-')}-${normName(awayTeam).replace(/ /g, '-')}-${dayKey}`;
 
     const status = String(item.status ?? '').trim().toLowerCase() || undefined;
+    // Score hygiene: peers publish a {home:0, away:0} placeholder on scheduled
+    // fixtures. Attaching it as `finalScore` made every upcoming match
+    // classify as Finished downstream (statusOfMatch, shadow grading). Only a
+    // finished score counts as final; live partial scores ride along for the
+    // in-play badge, and status-less rows infer settlement from the clock.
+    const rawScore = scoreString(item.finalScore ?? item.score);
+    const UPCOMING_LIKE = ['scheduled', 'upcoming', 'pending', 'notstarted', 'not-started', 'prematch', 'pre-match'];
+    const scoreIsFinal =
+      !!rawScore &&
+      (status
+        ? !UPCOMING_LIKE.includes(status)
+        : startTime > 0 && startTime < now - 3 * 60 * 60 * 1000);
 
     out.push({
       sportId,
@@ -194,7 +206,7 @@ export function normalisePeerPayload(
       league: String(item.league ?? item.tournament ?? item.competition ?? '').trim(),
       startTime,
       ...(status ? { status } : {}),
-      ...(scoreString(item.finalScore ?? item.score) ? { finalScore: scoreString(item.finalScore ?? item.score) } : {}),
+      ...(scoreIsFinal && rawScore ? { finalScore: rawScore } : {}),
       forecast
     });
   }

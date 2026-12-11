@@ -40,7 +40,7 @@ export interface LivePeerFeed {
 function peerStatus(raw: string | undefined): 'upcoming' | 'inplay' | 'finished' {
   const value = String(raw ?? '').toLowerCase();
   if (value === 'finished' || value === 'ft' || value === 'ended' || value === 'final') return 'finished';
-  if (value === 'live' || value === 'inplay' || value === 'in-play' || value === 'playing') return 'inplay';
+  if (value === 'live' || value === 'inplay' || value === 'in-play' || value === 'playing' || value === 'halftime' || value === 'half-time') return 'inplay';
   return 'upcoming';
 }
 

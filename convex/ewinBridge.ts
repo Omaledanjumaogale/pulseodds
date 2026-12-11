@@ -336,7 +336,7 @@ const PEER_FIXTURE_LIMIT = 60;
 function peerMatchStatus(raw: unknown): 'upcoming' | 'inplay' | 'finished' {
   const value = String(raw ?? '').trim().toLowerCase();
   if (value === 'finished' || value === 'ft' || value === 'ended' || value === 'final') return 'finished';
-  if (value === 'live' || value === 'inplay' || value === 'in-play' || value === 'playing') return 'inplay';
+  if (value === 'live' || value === 'inplay' || value === 'in-play' || value === 'playing' || value === 'halftime' || value === 'half-time') return 'inplay';
   return 'upcoming';
 }
 
@@ -382,11 +382,17 @@ export const upsertPeerFixtures = internalMutation({
         // shadow grading track never sees a result.
         if (
           existing.dataQuality === 'peer-model' &&
-          (existing.status !== status || (finalScore && existing.finalScore !== finalScore))
+          (existing.status !== status ||
+            (finalScore && existing.finalScore !== finalScore) ||
+            (!finalScore && status !== 'finished' && existing.finalScore))
         ) {
           await ctx.db.patch(existing._id, {
             status,
-            ...(finalScore ? { finalScore } : {})
+            // Only a finished fixture carries a final score; a stale placeholder
+            // scoreline on a not-yet-finished row is cleared so classification
+            // and shadow grading never mistake it for a result.
+            ...(finalScore && status === 'finished' ? { finalScore } : {}),
+            ...(!finalScore && status !== 'finished' && existing.finalScore ? { finalScore: undefined } : {})
           });
         }
         continue;
@@ -406,7 +412,7 @@ export const upsertPeerFixtures = internalMutation({
         scopes: scope,
         dataQuality: 'peer-model',
         status,
-        ...(finalScore ? { finalScore } : {}),
+        ...(finalScore && status === 'finished' ? { finalScore } : {}),
         createdAt: now
       });
       inserted.push({

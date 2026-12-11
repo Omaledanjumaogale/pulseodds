@@ -30,6 +30,9 @@ export function statusOfMatch(
   // score first would push every live match into the Finished tab).
   if (m.status === 'finished') return 'finished';
   if (m.status === 'inplay') return 'inplay';
+  // An explicitly upcoming fixture stays upcoming even if a placeholder
+  // scoreline ("0-0") was stored on it — the score must never outrank status.
+  if (m.status === 'upcoming') return 'upcoming';
   if (!!m.finalScore) return 'finished';
   // No explicit status: derive from the schedule. A match that has NOT kicked
   // off yet (startTime in the future) is always upcoming — only a startTime in
