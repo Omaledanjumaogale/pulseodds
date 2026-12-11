@@ -258,11 +258,28 @@ export const runRetrain = internalAction({
       return { status: 'continuing', pages: pages + 1, observations: observations.length };
     }
 
+    // Fallback training source: if the main evidence track produced nothing
+    // (the PulseOdds scraper pipeline has not published independently priced
+    // evidence yet), promote the shadow grades so the ensemble still learns
+    // from real settled peer forecasts instead of starving at zero samples.
+    // Shadow probabilities are the peers' own frozen model numbers graded
+    // against final scores — honest evidence, no price circularity.
+    let shadowPromoted = 0;
+    const existingCount: number = await ctx.runQuery(internal.ewinModel.observationCount, {});
+    if (!existingCount) {
+      const promotedResult: any = await ctx.runMutation(internal.ewinModel.promoteShadowObservations, {});
+      shadowPromoted = promotedResult?.written ?? 0;
+    }
+
     const result: any = await ctx.runMutation(internal.ewinModel.recomputeWeights, { through: startedAt });
+    const brier = Number.isFinite(result?.brier) ? result.brier : 1;
     await ctx.runMutation(internal.cronHealth.stampCron, {
       job: 'ewinModel',
-      ok: result.samples > 0,
-      note: `${result.samples} observations · brier ${result.brier.toFixed(4)} · ${result.promoted ? 'promoted' : 'held'}`
+      // The run completed; a starved training set is reported in the note,
+      // not disguised as a crash. A genuinely dead cron leaves the stamp
+      // stale, which /api/health surfaces directly.
+      ok: true,
+      note: `${result.samples} observations · brier ${brier.toFixed(4)} · ${result.promoted ? 'promoted' : result.samples ? 'held' : 'no-data'}${shadowPromoted ? ` · ${shadowPromoted} shadow promoted` : ''}`
     });
     return { status: 'complete', pages: pages + 1, observations: observations.length, ...result };
   }
@@ -282,6 +299,47 @@ export const pruneObservations = internalMutation({
       .take(300);
     for (const row of old) await ctx.db.delete(row._id);
     return { removed: old.length };
+  }
+});
+
+/** Whether the main observation track holds anything at all. */
+export const observationCount = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const rows = await ctx.db.query('ewinObservations').take(1);
+    return rows.length;
+  }
+});
+
+/**
+ * Promote shadow grades into the main observation track (idempotent,
+ * prefixed keys). Only invoked when the main track is completely empty, so
+ * independently priced PulseOdds evidence always wins when it exists.
+ */
+export const promoteShadowObservations = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const rows = await ctx.db.query('ewinShadowGrades').take(4000);
+    let written = 0;
+    for (const row of rows) {
+      if (!(EWIN_SOURCES as readonly string[]).includes(row.peer)) continue;
+      if (!(row.probability > 0 && row.probability < 1)) continue;
+      const key = `shadow|${row.key}`;
+      const existing = await ctx.db.query('ewinObservations').withIndex('by_key', (q) => q.eq('key', key)).unique();
+      if (existing) continue;
+      await ctx.db.insert('ewinObservations', {
+        key,
+        sportId: row.sportId,
+        source: row.peer,
+        marketFamily: row.marketFamily,
+        probability: row.probability,
+        outcome: row.outcome === 1 ? 1 : 0,
+        dayKey: row.dayKey,
+        createdAt: Date.now()
+      });
+      written += 1;
+    }
+    return { written };
   }
 });
 

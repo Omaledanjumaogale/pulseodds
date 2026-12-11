@@ -481,7 +481,10 @@
   // predictor keeps rendering whatever the Convex cache returned.
   async function refreshLiveFeed(sid: PredictorSportId, from: string, to: string, epoch = sportEpoch) {
     try {
-      const feed = await fetchLiveFixtures(sid, from, to);
+      // Widen one day back: the Finished tab must populate from the live feed
+      // too whenever the Convex cache is cold (deployment wake-up, new day).
+      // Yesterday's rows classify as finished and never leak into Upcoming.
+      const feed = await fetchLiveFixtures(sid, dayKeyFor(-1) < from ? dayKeyFor(-1) : from, to);
       if (epoch === sportEpoch) liveFeed = feed;
     } catch (err) {
       if (epoch === sportEpoch) liveFeed = null;
@@ -636,7 +639,7 @@ $effect(() => {
     }, 60_000); // 60s heartbeat (window is 90s) — halves presence-row writes
     // Refresh the live fixture feed every 5 minutes (edge-cached for 2 min).
     const liveTimer = setInterval(() => {
-      void refreshLiveFeed(effectiveSport, fromDay, toDay);
+      void refreshLiveFeed(effectiveSport, dayKeyFor(-1), toDay);
     }, 5 * 60_000);
     return () => {
       clearInterval(timer);

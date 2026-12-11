@@ -36,6 +36,17 @@ const FIXTURE_FEEDS = {
   cavebettor: 'https://cavebettor.ewinproject.org/api/fixtures?limit=300',
   puntersedge: 'https://puntersedge.ewinproject.org/api/shared/fixtures'
 };
+// Per-sport CaveBettor feed: the all-sports board is ranked live → today's
+// kick-offs → finished, so a single 300-row cap silently drops tomorrow's
+// fixtures (and the later sports entirely). Asking CaveBettor for one sport
+// at a time (it aliases `hockey` → `icehockey`) gives every sport its own
+// 250-row window across yesterday → +2 days.
+function feedUrlFor(peer, sport) {
+  if (peer === 'cavebettor' && sport) {
+    return `https://cavebettor.ewinproject.org/api/fixtures?sport=${encodeURIComponent(sport)}&limit=250`;
+  }
+  return FIXTURE_FEEDS[peer];
+}
 const PEERS = [
   { id: 'cavebettor', name: 'CaveBettor', url: 'https://cavebettor.ewinproject.org', feed: 'https://cavebettor.ewinproject.org/api/fixtures', capability: 'model-led forecasts + odds intelligence' },
   { id: 'puntersedge', name: 'PuntersEdge', url: 'https://puntersedge.ewinproject.org', feed: 'https://puntersedge.ewinproject.org/api/shared/fixtures', capability: 'walk-forward calibrated pricing + value board' }
@@ -272,7 +283,8 @@ export async function onRequest({ request, env, params }) {
       const fetchedAt = Date.now();
       const out = { ok: true, fetchedAt, sport: sport || 'all', cavebettor: null, puntersedge: null, errors: {} };
       await Promise.all(
-        Object.entries(FIXTURE_FEEDS).map(async ([peer, url]) => {
+        Object.entries(FIXTURE_FEEDS).map(async ([peer]) => {
+          const url = feedUrlFor(peer, sport);
           try {
             const res = await fetch(url, {
               headers: { Accept: 'application/json' },
