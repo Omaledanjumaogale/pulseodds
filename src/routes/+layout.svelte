@@ -5,12 +5,12 @@
   import '@fontsource/jetbrains-mono/400.css';
   import '@fontsource/jetbrains-mono/700.css';
   import '../app.css';
-  import { page } from '$app/stores';
+  import { page } from '$app/state';
   import { goto } from '$app/navigation';
   import { authState, initAuth, setUnauthenticated, fetchTesterSession, isTesterEmail } from '$lib/authStore.svelte';
   import { notify } from '$lib/notificationStore';
   import { onMount } from 'svelte';
-  import { browser } from '$app/environment';
+  import { browser } from '$app/env';
   import { api, callConvex, getSessionId } from '$lib/convexClient';
   import NotificationToast from '$lib/components/NotificationToast.svelte';
 
