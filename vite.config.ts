@@ -10,7 +10,7 @@ export default defineConfig({
       assets: 'dist',
       fallback: '200.html',
       strict: false
-    }), __raw__: which a
+    }),
     // static Cloudflare `_headers` policy cannot avoid (the inline bootstrap
     // differs per build, and _headers is a static file with no build step).
     // `frame-ancestors` is not allowed in a meta-tag policy; framing is blocked by
