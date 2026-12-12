@@ -30,8 +30,8 @@
     });
   });
 
-  let isSignUp = $derived($page.url.searchParams.get('mode') === 'signup');
-  let redirectTarget = $derived($page.url.searchParams.get('redirect') || '');
+  let isSignUp = $derived(page.url.searchParams.get('mode') === 'signup');
+  let redirectTarget = $derived(page.url.searchParams.get('redirect') || '');
   
   let email = $state('');
   let password = $state('');
@@ -42,7 +42,7 @@
   let consentAccepted = $state(false);
   // Tester accounts are a SHARED email/password, so the access code is what
   // identifies the individual tester (and binds them to one device).
-  let accessCode = $state(($page.url.searchParams.get('code') || '').toUpperCase());
+  let accessCode = $state((page.url.searchParams.get('code') || '').toUpperCase());
   
   let showPassword = $state(false);
   let loading = $state(false);

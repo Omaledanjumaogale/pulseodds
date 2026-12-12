@@ -15,7 +15,7 @@
     void goto(path);
   }
 
-  let currentPath = $derived($page.url.pathname);
+  let currentPath = $derived(page.url.pathname);
 </script>
 
 <nav class="bottom-nav" aria-label="Primary navigation">

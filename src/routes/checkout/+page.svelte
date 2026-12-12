@@ -58,7 +58,7 @@
 
   // ── Handle Return from Flutterwave Payment Redirect ──────────────────────
   onMount(async () => {
-    const params = $page.url.searchParams;
+    const params = page.url.searchParams;
     const status = params.get('status');
     const txRef = params.get('tx_ref') || params.get('transaction_id') || params.get('flw_ref');
     const transactionId = params.get('transaction_id') || undefined;

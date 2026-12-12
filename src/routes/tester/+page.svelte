@@ -3,7 +3,7 @@
   import { goto } from '$app/navigation';
   import { convexSignIn, convexSignOut, getConvexClient, api, convexErrorMessage } from '$lib/convexClient';
   import { setUnauthenticated } from '$lib/authStore.svelte';
-  let code = $state($page.url.searchParams.get('code') ?? '');
+  let code = $state(page.url.searchParams.get('code') ?? '');
   let fullName = $state(''); let email = $state(''); let password = $state('');
   let mobile = $state(''); let region = $state(''); let consent = $state(false);
   let existing = $state(false); let busy = $state(false); let error = $state('');

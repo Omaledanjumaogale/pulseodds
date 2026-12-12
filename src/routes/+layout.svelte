@@ -103,9 +103,9 @@
     if (!browser) return;
 
     const publicPaths = ['/', '/auth', '/auth/reset', '/checkout', '/tester'];
-    if (!publicPaths.includes($page.url.pathname) && !authState.isLoading) {
+    if (!publicPaths.includes(page.url.pathname) && !authState.isLoading) {
       if (!authState.isAuthenticated) {
-        const destination = $page.url.pathname + $page.url.search;
+        const destination = page.url.pathname + page.url.search;
         void goto(`/auth?redirect=${encodeURIComponent(destination)}`);
       }
     }
@@ -114,7 +114,7 @@
 
 <div class="app-root">
   <NotificationToast />
-  {#if !authState.isLoading || ['/', '/auth', '/checkout'].includes($page.url.pathname)}
+  {#if !authState.isLoading || ['/', '/auth', '/checkout'].includes(page.url.pathname)}
     {@render children()}
   {:else}
     <div class="loading-screen">
