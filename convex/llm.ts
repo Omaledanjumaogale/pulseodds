@@ -1,9 +1,10 @@
 // Server-side LLM helper for the AI Predictor (runs inside Convex actions).
 //
 // Provider chain (in priority order):
-//   1. Agnes AI  — primary (https://apihub.agnes-ai.com/v1, model "Agnes AI")
-//   2. OpenRouter — fallback (openrouter.ai)
-//   3. Cloudflare Workers AI - tertiary (OpenAI-compatible REST endpoint)
+//   1. OpenCode Zen free models ($0) — see https://opencode.ai/zen/v1
+//   2. Agnes AI — primary metered provider (https://apihub.agnes-ai.com/v1)
+//   3. OpenRouter — fallback (openrouter.ai)
+//   4. Cloudflare Workers AI - last resort (daily neuron limits; avoid)
 //
 // All calls are OpenAI-compatible chat completions. Every network failure
 // degrades gracefully to the next provider (or a deterministic fallback
@@ -34,6 +35,19 @@ interface Provider {
 
 function providerChain(): Provider[] {
   const chain: Provider[] = [];
+  // Free-first: OpenCode Zen free models ($0) ahead of every metered provider;
+  // Cloudflare Workers AI stays last (daily neuron limits).
+  const zenKey = process.env.OPENCODE_API_KEY?.trim();
+  if (zenKey) {
+    for (const zenModel of (process.env.OPENCODE_ZEN_MODEL?.trim() || 'deepseek-v4-flash-free,mimo-v2.5-free').split(',')) {
+      chain.push({
+        name: 'opencode-zen',
+        url: `${(process.env.OPENCODE_ZEN_BASE_URL?.trim() || 'https://opencode.ai/zen/v1').replace(/\/$/, '')}/chat/completions`,
+        key: zenKey,
+        model: zenModel.trim()
+      });
+    }
+  }
   const agnesKey = process.env.AGNES_AI_KEY?.trim();
   if (agnesKey) {
     chain.push({
