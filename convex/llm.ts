@@ -48,6 +48,15 @@ function providerChain(): Provider[] {
       });
     }
   }
+  const googleKey = process.env.GOOGLE_API_KEY?.trim();
+  if (googleKey) {
+    chain.push({
+      name: 'google-gemini',
+      url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
+      key: googleKey,
+      model: process.env.GOOGLE_MODEL?.trim() || 'gemini-2.5-flash'
+    });
+  }
   const agnesKey = process.env.AGNES_AI_KEY?.trim();
   if (agnesKey) {
     chain.push({

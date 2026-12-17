@@ -2,10 +2,12 @@
 // Edge Function — runs at the Cloudflare edge on every request.
 // Route: POST /api/ai-analyze
 // Provider chain:
-//   1. Agnes AI   (primary  — OpenAI-compatible, enterprise grade)
-//   2. OpenRouter (secondary — free Mistral fallback)
-//   3. Cloudflare AI binding (tertiary — native CF Workers AI)
-//   4. Cloudflare REST API  (quaternary — token-based CF AI)
+//   1. OpenCode Zen free models ($0 — quota errors fall through)
+//   2. Google Gemini free tier ($0)
+//   3. Agnes AI   (OpenAI-compatible, enterprise grade)
+//   4. OpenRouter (free fallback)
+//   5. Cloudflare AI binding (Workers AI — last resort, daily neurons)
+//   6. Cloudflare REST API  (token-based CF AI — last resort)
 
 // ── Jev structured evaluation (typesafe/jev contract) ──────────────────────────
 // The in-app AI Copilot drafts its answers FROM typed Jev decisions: every
@@ -126,7 +128,7 @@ function parseJevAnswers(questions, raw) {
 // Evaluate the request state through Jev. Returns { engine, model, answers }
 // or null (never throws — the Copilot chain continues without it).
 async function evaluateWithJev(userState, env) {
-  if (!cfCreds(env)) return null;
+  if (!cfCreds(env) && !((env && env.OPENCODE_API_KEY) || '') && !((env && env.GOOGLE_API_KEY) || '')) return null;
   const questions = jevQuestions();
   try {
     if (!jevNativeUnavailable) {
@@ -134,28 +136,53 @@ async function evaluateWithJev(userState, env) {
       if (native?.answers) return { engine: 'native-jev', model: String(native.model || JEV_NATIVE_MODEL), answers: native.answers };
       if (native === null) jevNativeUnavailable = true; // route/HTTP failure → stop retrying this isolate
     }
-    const result = await cfRun(
-      JEV_ADAPTER_MODEL,
+    const jevMessages = [
       {
-        messages: [
-          {
-            role: 'system',
-            content: 'You are Jev, TypeSafe\'s structured evaluation model. Evaluate the state against the typed questions and return calibrated answers with probabilities and confidence, grounded strictly in the state. Respond ONLY with valid JSON.'
-          },
-          { role: 'user', content: renderJevPrompt(userState, questions) }
-        ],
-        temperature: 0.2,
-        max_tokens: 700
+        role: 'system',
+        content: 'You are Jev, TypeSafe\'s structured evaluation model. Evaluate the state against the typed questions and return calibrated answers with probabilities and confidence, grounded strictly in the state. Respond ONLY with valid JSON.'
       },
-      env
-    );
-    const text = safeStringify(result?.choices?.[0]?.message?.content ?? result?.response ?? '');
+      { role: 'user', content: renderJevPrompt(userState, questions) }
+    ];
+    // Free adapter hosts first (Zen free, then Gemini free); Workers AI last.
+    let text = '';
+    let adapterModel = JEV_ADAPTER_MODEL;
+    const freeAttempts = [];
+    const zenKey = ((env && env.OPENCODE_API_KEY) || '').trim();
+    if (zenKey) {
+      const zenBase = (((env && env.OPENCODE_ZEN_BASE_URL) || 'https://opencode.ai/zen/v1') + '').replace(/\/$/, '');
+      for (const rawModel of (((env && env.OPENCODE_ZEN_MODEL) || 'deepseek-v4-flash-free,mimo-v2.5-free') + '').split(',')) {
+        const model = rawModel.trim();
+        if (model) freeAttempts.push({ url: zenBase + '/chat/completions', key: zenKey, model });
+      }
+    }
+    const googleKey = ((env && env.GOOGLE_API_KEY) || '').trim();
+    if (googleKey) {
+      freeAttempts.push({ url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', key: googleKey, model: (env && env.GOOGLE_MODEL) || 'gemini-2.5-flash' });
+    }
+    for (const attempt of freeAttempts) {
+      try {
+        const res = await fetch(attempt.url, {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + attempt.key, 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          body: JSON.stringify({ model: attempt.model, messages: jevMessages, temperature: 0.2, max_tokens: 700 }),
+          signal: AbortSignal.timeout(25_000)
+        });
+        if (!res.ok) continue;
+        const data = await res.json().catch(() => null);
+        const content = safeStringify(data?.choices?.[0]?.message?.content ?? '');
+        if (content) { text = content; adapterModel = attempt.model; break; }
+      } catch (_) { /* fall through to the next host */ }
+    }
+    if (!text) {
+      const result = await cfRun(JEV_ADAPTER_MODEL, { messages: jevMessages, temperature: 0.2, max_tokens: 700 }, env);
+      text = safeStringify(result?.choices?.[0]?.message?.content ?? result?.response ?? '');
+    }
     const start = text.indexOf('{');
     const end = text.lastIndexOf('}');
     if (start === -1 || end <= start) return null;
     const parsed = JSON.parse(text.slice(start, end + 1));
     const answers = parseJevAnswers(questions, parsed);
-    return answers ? { engine: 'adapter', model: JEV_ADAPTER_MODEL, answers } : null;
+    return answers ? { engine: 'adapter', model: adapterModel, answers } : null;
   } catch (_) {
     return null;
   }
@@ -297,6 +324,49 @@ async function callOpenRouter(messages, max_tokens, temperature, env) {
   return { responseText, tokensUsed, model: 'GLM-5.2', provider: 'openrouter' };
 }
 
+// ── OpenCode Zen free helper ──────────────────────────────────────────────────
+async function callZen(messages, max_tokens, temperature, env) {
+  const zenKey = ((env && env.OPENCODE_API_KEY) || '').trim();
+  if (!zenKey) return null;
+  const base = (((env && env.OPENCODE_ZEN_BASE_URL) || 'https://opencode.ai/zen/v1') + '').replace(/\/$/, '');
+  const models = (((env && env.OPENCODE_ZEN_MODEL) || 'deepseek-v4-flash-free,mimo-v2.5-free') + '').split(',');
+  for (const raw of models) {
+    const model = raw.trim();
+    if (!model) continue;
+    try {
+      const res = await fetch(base + '/chat/completions', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + zenKey, 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({ model, messages, max_tokens, temperature }),
+        signal: AbortSignal.timeout(30_000)
+      });
+      if (!res.ok) continue;
+      const data = await res.json().catch(() => null);
+      const responseText = cleanJsonResponse(safeStringify(data?.choices?.[0]?.message?.content));
+      if (!responseText) continue;
+      return { responseText, tokensUsed: Number(data?.usage?.total_tokens) || 0, model, provider: 'opencode-zen' };
+    } catch (_) { /* try the next Zen model */ }
+  }
+  return null;
+}
+
+// ── Google Gemini free helper ─────────────────────────────────────────────────
+async function callGemini(messages, max_tokens, temperature, env) {
+  const key = ((env && env.GOOGLE_API_KEY) || '').trim();
+  if (!key) return null;
+  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', 'Accept': 'application/json' },
+    body: JSON.stringify({ model: (env && env.GOOGLE_MODEL) || 'gemini-2.5-flash', messages, max_tokens, temperature }),
+    signal: AbortSignal.timeout(30_000)
+  });
+  if (!res.ok) return null;
+  const data = await res.json().catch(() => null);
+  const responseText = cleanJsonResponse(safeStringify(data?.choices?.[0]?.message?.content));
+  if (!responseText) return null;
+  return { responseText, tokensUsed: Number(data?.usage?.total_tokens) || 0, model: 'Gemini 2.5 Flash', provider: 'google-gemini' };
+}
+
 export async function onRequestPost(context) {
   const { request, env } = context;
 
@@ -367,7 +437,47 @@ export async function onRequestPost(context) {
       jev = null;
     }
 
-    // ── 1. Agnes AI (primary — enterprise-grade) ──────────────────────────────
+    // ── 1. OpenCode Zen free models (primary — $0; quota errors fall through) ──
+    try {
+      const zenResult = await callZen(messages, max_tokens, temperature, env);
+      if (zenResult) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            provider: zenResult.provider,
+            model: zenResult.model,
+            response: zenResult.responseText,
+            tokensUsed: zenResult.tokensUsed,
+            ...(jev ? { jev: { engine: jev.engine, model: jev.model } } : {})
+          }),
+          { headers: jsonHeaders }
+        );
+      }
+    } catch (zenErr) {
+      console.error('[AI Copilot] OpenCode Zen free models (primary — $0; quota errors fall through) error:', safeStringify(zenErr?.message || zenErr));
+    }
+
+    // ── 2. Google Gemini free tier (secondary — $0) ──
+    try {
+      const geminiResult = await callGemini(messages, max_tokens, temperature, env);
+      if (geminiResult) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            provider: geminiResult.provider,
+            model: geminiResult.model,
+            response: geminiResult.responseText,
+            tokensUsed: geminiResult.tokensUsed,
+            ...(jev ? { jev: { engine: jev.engine, model: jev.model } } : {})
+          }),
+          { headers: jsonHeaders }
+        );
+      }
+    } catch (geminiErr) {
+      console.error('[AI Copilot] Google Gemini free tier (secondary — $0) error:', safeStringify(geminiErr?.message || geminiErr));
+    }
+
+    // ── 3. Agnes AI (primary — enterprise-grade) ──────────────────────────────
     try {
       const agnesResult = await callAgnesAi(messages, max_tokens, temperature, env);
       if (agnesResult) {
@@ -387,7 +497,7 @@ export async function onRequestPost(context) {
       console.error('[AI Copilot] Agnes AI error:', safeStringify(agnesErr?.message || agnesErr));
     }
 
-    // ── 2. OpenRouter (secondary fallback) ────────────────────────────────────
+    // ── 4. OpenRouter (secondary fallback) ────────────────────────────────────
     try {
       const orResult = await callOpenRouter(messages, max_tokens, temperature, env);
       if (orResult) {
@@ -407,7 +517,7 @@ export async function onRequestPost(context) {
       console.error('[AI Copilot] OpenRouter error:', safeStringify(orErr?.message || orErr));
     }
 
-    // ── 3. Cloudflare AI binding (tertiary — native binding) ──────────────────
+    // ── 5. Cloudflare AI binding (Workers AI last resort — native binding) ──────────────────
     if (env && env.AI) {
       try {
         const result = await env.AI.run('@cf/meta/llama-3.1-8b-instruct', {
@@ -440,7 +550,7 @@ export async function onRequestPost(context) {
       }
     }
 
-    // ── 4. Cloudflare REST API (quaternary fallback) ───────────────────────────
+    // ── 6. Cloudflare REST API (Workers AI last resort — token fallback) ───────────────────────────
     const cfAccountId = (env && env.CF_ACCOUNT_ID) || '';
     const cfToken = (env && env.CF_WORKER_AI_TOKEN) || '';
 

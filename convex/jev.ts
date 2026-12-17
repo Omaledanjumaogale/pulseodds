@@ -150,7 +150,7 @@ async function callNativeJev(
   };
 }
 
-// ── Adapter: Jev contract over Workers AI text models ────────────────────────
+// ── Adapter: Jev contract — free hosts first (Zen/Gemini), Workers AI last ──
 
 function renderCriteria(q: JevQuestion): string {
   if (Array.isArray(q.criteria)) {
@@ -219,27 +219,55 @@ async function callAdapterJev(
   questions: Record<string, JevQuestion>
 ): Promise<JevResult> {
   const userPrompt = `STATE TO EVALUATE:\n${state}\n\nQUESTIONS:\n${renderQuestions(questions)}\n\nRespond ONLY with a valid JSON object mapping each question key to its answer in the exact shape given. No markdown, no code fences, no commentary.`;
-
-  const res = await cfRun(
-    ADAPTER_MODEL,
+  const messages = [
     {
-      messages: [
-        {
-          role: 'system',
-          content:
-            'You are Jev, TypeSafe\'s structured evaluation model. You evaluate one state against typed questions and return calibrated answers with probabilities and confidence. Be rigorous and grounded: derive every probability from the state itself, never from priors. Respond ONLY with valid JSON.'
-        },
-        { role: 'user', content: userPrompt }
-      ],
-      temperature: 0.2,
-      max_tokens: 900
+      role: 'system',
+      content:
+        'You are Jev, TypeSafe\'s structured evaluation model. You evaluate one state against typed questions and return calibrated answers with probabilities and confidence. Be rigorous and grounded: derive every probability from the state itself, never from priors. Respond ONLY with valid JSON.'
     },
-    25_000
-  );
-  if (!res.ok) return { ok: false, error: `adapter HTTP ${res.status}` };
-
-  const data = res.json?.result ?? {};
-  const text: string = String(data?.choices?.[0]?.message?.content ?? data?.response ?? '');
+    { role: 'user', content: userPrompt }
+  ];
+  // Free-first adapter hosts: OpenCode Zen free models, then Google Gemini
+  // (free tier). The Workers AI adapter below stays as last resort — its
+  // shared daily neuron allocation must not gate an otherwise free
+  // evaluation. Any free-host failure falls through unchanged.
+  let text = '';
+  let usedModel = ADAPTER_MODEL;
+  let usage: JevUsage | undefined;
+  const freeAttempts: Array<{ url: string; key: string; model: string }> = [];
+  const zenKey = process.env.OPENCODE_API_KEY?.trim();
+  if (zenKey) {
+    const zenBase = (process.env.OPENCODE_ZEN_BASE_URL?.trim() || 'https://opencode.ai/zen/v1').replace(/\/$/, '');
+    for (const m of (process.env.OPENCODE_ZEN_MODEL?.trim() || 'deepseek-v4-flash-free,mimo-v2.5-free').split(',')) {
+      const model = m.trim();
+      if (model) freeAttempts.push({ url: `${zenBase}/chat/completions`, key: zenKey, model });
+    }
+  }
+  const googleKey = process.env.GOOGLE_API_KEY?.trim();
+  if (googleKey) {
+    freeAttempts.push({ url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', key: googleKey, model: process.env.GOOGLE_MODEL?.trim() || 'gemini-2.5-flash' });
+  }
+  for (const attempt of freeAttempts) {
+    try {
+      const res = await fetch(attempt.url, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${attempt.key}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ model: attempt.model, messages, temperature: 0.2, max_tokens: 900 }),
+        signal: AbortSignal.timeout(25_000)
+      });
+      if (!res.ok) continue;
+      const data: any = await res.json().catch(() => null);
+      const content = String(data?.choices?.[0]?.message?.content ?? '');
+      if (content) { text = content; usedModel = attempt.model; usage = data?.usage; break; }
+    } catch { /* fall through to the next host */ }
+  }
+  if (!text) {
+    const res = await cfRun(ADAPTER_MODEL, { messages, temperature: 0.2, max_tokens: 900 }, 25_000);
+    if (!res.ok) return { ok: false, error: `adapter HTTP ${res.status}` };
+    const data = res.json?.result ?? {};
+    text = String(data?.choices?.[0]?.message?.content ?? data?.response ?? '');
+    usage = data?.usage;
+  }
   const start = text.indexOf('{');
   const end = text.lastIndexOf('}');
   if (start === -1 || end <= start) return { ok: false, error: 'adapter returned no JSON' };
@@ -262,9 +290,9 @@ async function callAdapterJev(
     ok: true,
     evaluation: {
       engine: 'adapter',
-      model: ADAPTER_MODEL,
+      model: usedModel,
       answers,
-      usage: data?.usage
+      usage
     }
   };
 }
