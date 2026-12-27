@@ -1,0 +1,41 @@
+{
+  "schemaVersion": "1.0.0",
+  "skillId": "pulseodds.model-research-brief",
+  "name": "Frame a sports model research question",
+  "version": "1.0.0",
+  "platformId": "pulseodds",
+  "owner": {
+    "name": "Omale Danjuma Ogale",
+    "role": "E-WIN ecosystem owner"
+  },
+  "source": {
+    "repository": "Omaledanjumaogale/pulseodds",
+    "path": "skills/pulseodds.model-research-brief/SKILL.md",
+    "sha256": "fb07d02c66928e921cf45e80d330b7efdeff22f6ca1f7d465da5ffc26e3e1742",
+    "commit": null,
+    "commitNote": "Set to the containing commit at central Hub review; member repositories never invent a source commit."
+  },
+  "runtime": {
+    "language": "markdown",
+    "entrypoint": "SKILL.md",
+    "scripts": false
+  },
+  "permissions": {
+    "filesystem": "none",
+    "network": "none",
+    "externalCommunication": "none",
+    "financialActions": "none"
+  },
+  "dataClasses": [
+    "platform-guidance",
+    "member-supplied-evidence"
+  ],
+  "evalSuite": "skills/pulseodds.model-research-brief/tests/eval-cases.jsonl",
+  "regressionCases": "skills/pulseodds.model-research-brief/tests/regression-cases.jsonl",
+  "attestation": {
+    "status": "unsigned",
+    "algorithm": "HMAC-SHA256",
+    "keyId": "skill-attestation-v1",
+    "note": "Signed only by the central Hub Skill Registry at publication; no signing key exists in this repository."
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "schemaVersion": "1.0.0",
+  "skillId": "pulseodds.model-research-brief",
+  "version": "1.0.0",
+  "repository": "Omaledanjumaogale/pulseodds",
+  "path": "skills/pulseodds.model-research-brief/SKILL.md",
+  "contentSha256": "fb07d02c66928e921cf45e80d330b7efdeff22f6ca1f7d465da5ffc26e3e1742",
+  "commit": null,
+  "capturedAt": "2026-12-27",
+  "author": "Omale Danjuma Ogale",
+  "origin": "E-WIN blueprint v1.0 platform skill pack",
+  "license": "Proprietary \u2014 E-WIN Project Ecosystem"
+}

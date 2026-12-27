@@ -1,0 +1,25 @@
+{
+  "skillId": "pulseodds.model-research-brief",
+  "version": "1.0.0",
+  "filesystem": {
+    "access": "none",
+    "note": "Reads only its bundled templates, references and examples."
+  },
+  "network": {
+    "access": "none",
+    "note": "Makes no outbound requests."
+  },
+  "externalCommunication": {
+    "access": "none",
+    "note": "Never sends, posts, comments or notifies."
+  },
+  "financialActions": {
+    "access": "none",
+    "note": "Never moves money, sets prices or initiates payments."
+  },
+  "humanApprovalRequiredFor": [
+    "publishing output",
+    "sending output to a third party",
+    "any live record change"
+  ]
+}
